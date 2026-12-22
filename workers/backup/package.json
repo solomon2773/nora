@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "bullmq": "^6.3.4",
+    "bullmq": "^6.9.0",
     "ioredis": "^6.0.0",
     "tsx": "^4.23.13"
   },
