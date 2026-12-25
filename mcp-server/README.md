@@ -1,5 +1,7 @@
 # @noraai/mcp-server
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-solomon2773-nora-a472747d/badge.svg)](https://www.tensorblock.co/mcp/servers/github-solomon2773-nora-a472747d)
+
 MCP server for [Nora](https://github.com/solomon2773/nora), the self-hosted AI agent ops platform. Connect Claude Code, Claude Desktop, Cursor, or any [Model Context Protocol](https://modelcontextprotocol.io) client to your Nora control plane and operate your agent fleet in natural language: deploy runtimes, start/stop/restart them, tail fleet status, and pull metrics, events, and per-agent cost.
 
 ```bash
