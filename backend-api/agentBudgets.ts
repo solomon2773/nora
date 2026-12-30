@@ -12,7 +12,8 @@
 //     live, so re-enforcement is what makes the pause stick).
 //
 // Alert events (agent.budget_soft_exceeded / agent.budget_exceeded) use
-// last_alerted_pct for best-effort per-bucket suppression, like workspace budgets.
+// last_alerted_pct for best-effort per-bucket suppression, like workspace budgets,
+// and re-arm once spend falls back below the threshold.
 // Enforcement itself is NOT deduped: while over the hard cap and running,
 // every check re-pauses.
 
@@ -20,6 +21,7 @@ const db = require("./db");
 const metrics = require("./metrics");
 const containerManager = require("./containerManager");
 const monitoring = require("./monitoring");
+const { alertedBucket, bucketFor, rearmedAlertPct } = require("./budgetAlertState");
 
 const VALID_PERIODS = new Set(["daily", "weekly", "monthly"]);
 const PERIOD_DAYS = { daily: 1, weekly: 7, monthly: 30 };
@@ -151,13 +153,29 @@ async function recordBudgetAlert(budgetId, pct, { dbClient = db } = {}) {
     .catch((err) => console.error("Failed to record agent budget alert:", err.message));
 }
 
-// Spend evaluation and enforcement
-
-function bucketFor(pct, softThresholdPct) {
-  if (pct >= 100) return "hard";
-  if (pct >= softThresholdPct) return "soft";
-  return "none";
+/**
+ * Best-effort lowering of persisted alert state once spend has fallen, so the
+ * next crossing alerts again. The compare-and-set keeps a stale check from
+ * erasing an alert that a concurrent check has just recorded.
+ *
+ * @param {Object} budget - Budget whose alert state should be lowered.
+ * @param {number|null} pct - Replacement percentage, or `null` to clear it.
+ * @param {Object} [options={}] - Optional database dependency override.
+ * @returns {Promise<void>} Resolves even when the write fails.
+ */
+async function rearmBudgetAlert(budget, pct, { dbClient = db } = {}) {
+  await dbClient
+    .query(
+      `UPDATE agent_budgets
+          SET last_alerted_pct = $2,
+              updated_at = NOW()
+        WHERE id = $1 AND last_alerted_pct = $3`,
+      [budget.id, pct, budget.lastAlertedPct],
+    )
+    .catch((err) => console.error("Failed to re-arm agent budget alert:", err.message));
 }
+
+// Spend evaluation and enforcement
 
 /**
  * Read each budget's matching rolling-window spend, floor its percentage, and
@@ -208,17 +226,12 @@ async function checkAndEnforce(agent, deps = {}) {
     const currentUsd = Number(cost?.total_cost || 0);
     const pct = budget.limitUsd > 0 ? Math.floor((currentUsd / budget.limitUsd) * 100) : 0;
     const bucket = bucketFor(pct, budget.softThresholdPct);
+    const rearmedPct = rearmedAlertPct(budget, pct);
+    if (rearmedPct !== undefined) await rearmBudgetAlert(budget, rearmedPct, { dbClient });
     if (bucket === "none") continue;
     crossings.push({ budget, bucket, currentUsd, pct });
 
-    const lastBucket =
-      budget.lastAlertedPct == null
-        ? "none"
-        : budget.lastAlertedPct >= 100
-          ? "hard"
-          : budget.lastAlertedPct >= budget.softThresholdPct
-            ? "soft"
-            : "none";
+    const lastBucket = alertedBucket(budget);
     const shouldAlert = bucket === "hard" ? lastBucket !== "hard" : lastBucket === "none";
 
     if (shouldAlert) {

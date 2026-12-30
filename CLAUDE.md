@@ -44,8 +44,8 @@ cd frontend-dashboard && npm install && npm run dev
 
 ```bash
 # Backend unit tests (Jest, in backend-api/__tests__)
-cd backend-api && npm test              # jest --forceExit --detectOpenHandles
-cd backend-api && npx jest path/to/file # single test file
+cd backend-api && npm test                 # jest with --experimental-vm-modules, --forceExit, --detectOpenHandles
+cd backend-api && npm test -- path/to/file # single test file (a bare `npx jest` lacks the flag)
 
 # Marketing-site unit tests (node:test via tsx; also run in ci-compose)
 cd frontend-marketing && npm test

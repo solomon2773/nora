@@ -120,7 +120,8 @@ Public contributor-facing docs currently live at the repo root. Keep them aligne
 ## Review Standards
 
 Nora is currently maintainer-led, so review capacity can vary. External Issues, ready-for-review pull
-requests, and Discussions receive an automated queue acknowledgement. Draft pull requests enter the
+requests, and Discussions receive an automated queue acknowledgement; for a pull request it arrives
+from an hourly sweep rather than the moment it is opened. Draft pull requests enter the
 response queue and start their clock only when marked ready. A scheduled check reminds the maintainer
 at twelve days without a human response and escalates when the fourteen-day target is exceeded.
 Maintainers aim to acknowledge a complete thread within fourteen days; this is a response target,
