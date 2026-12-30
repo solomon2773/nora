@@ -1836,16 +1836,23 @@ test("community response automation acknowledges and escalates every public thre
   const support = read("SUPPORT.md");
   const contributing = read("CONTRIBUTING.md");
 
-  for (const trigger of ["issues:", "pull_request_target:", "discussion:", "schedule:"]) {
+  for (const trigger of ["issues:", "discussion:", "schedule:"]) {
     assert.match(workflow, new RegExp(`^  ${trigger}$`, "m"));
   }
+  // GitHub blocks pull_request_target in public repositories by default, so pull
+  // requests are acknowledged by a scheduled sweep instead of a privileged trigger.
+  assert.doesNotMatch(workflow, /^ {2}pull_request_target:/m);
+  assert.match(workflow, /cron: "47 \* \* \* \*"/);
+  assert.match(workflow, /github\.event\.schedule == '47 \* \* \* \*'/);
+  assert.match(workflow, /github\.event\.schedule == '17 8 \* \* \*'/);
   assert.match(workflow, /^ {2}discussions: write$/m);
   assert.match(workflow, /^ {2}issues: write$/m);
   assert.match(workflow, /^ {2}pull-requests: write$/m);
   assert.match(workflow, /ref: \$\{\{ github\.event\.repository\.default_branch \}\}/);
   assert.match(workflow, /persist-credentials: false/);
-  assert.match(workflow, /community-response\.mjs acknowledge/);
-  assert.match(workflow, /community-response\.mjs audit/);
+  assert.match(workflow, /community-response\.mjs acknowledge$/m);
+  assert.match(workflow, /community-response\.mjs acknowledge-pull-requests$/m);
+  assert.match(workflow, /community-response\.mjs audit$/m);
   assert.match(script, /nora-community-ack:v1/);
   assert.match(script, /nora-community-reminder:v1/);
   assert.match(script, /REMINDER_AFTER_MS = 12 \* DAY_MS/);
@@ -1854,13 +1861,15 @@ test("community response automation acknowledges and escalates every public thre
   assert.match(script, /states: \[OPEN\]/);
   assert.match(script, /pullRequestResponseStart/);
   assert.match(script, /ready_for_review/);
-  assert.match(script, /thread\.draft === true/);
+  assert.match(script, /pull\.draft === true/);
+  assert.match(script, /pullRequestNeedsAcknowledgement/);
   assert.match(script, /issues\/\$\{issue\.number\}\/timeline/);
   assert.match(script, /query NoraDiscussionReplies/);
   assert.match(script, /replies\(first: 100, after: \$cursor\)/);
   assert.match(script, /OWNER", "MEMBER", "COLLABORATOR/);
   assert.match(support, /automated\s+acknowledgement/i);
   assert.match(support, /twelve days/i);
+  assert.match(support, /within about an hour/i);
   assert.match(contributing, /automated queue acknowledgement/i);
   assert.match(contributing, /Draft pull requests enter the\s+response queue/i);
   assert.match(contributing, /fourteen-day target/i);

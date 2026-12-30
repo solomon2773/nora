@@ -71,6 +71,10 @@ function sharedDispatcher(connections) {
     // objectStorage.ts (which actually issues the fetch) has no node_modules
     // of its own — see its module header — so this stays a backend-api-only
     // dependency (added to package.json) rather than a shared one.
+    //
+    // The Agent is handed to Node's built-in fetch, so its major has to match
+    // the undici bundled with Node (7.x on Node 24); dependabot.yml holds it
+    // there and __tests__/undiciDispatcher.test.ts checks the pairing.
     const { Agent } = require("undici");
     cachedDispatcher = new Agent({ connections: size });
     cachedDispatcherConnections = size;
