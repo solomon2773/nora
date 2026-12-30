@@ -249,7 +249,7 @@ docker compose up -d
 docker compose logs -f backend-api
 
 # Tests
-cd backend-api && npx jest --no-watchman
+cd backend-api && npm test -- --no-watchman
 cd e2e && npm test
 ```
 

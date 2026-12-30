@@ -7,7 +7,7 @@
   "scripts": {
     "start": "tsx server.ts",
     "typecheck": "tsc --noEmit",
-    "test": "jest --forceExit --detectOpenHandles"
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --forceExit --detectOpenHandles"
   },
   "dependencies": {
     "@kubernetes/client-node": "^1.4.0",
@@ -32,13 +32,13 @@
     "jsonwebtoken": "^9.0.2",
     "nodemailer": "^10.1.4",
     "pg": "^8.23.0",
-    "sanitize-html": "2.17.5",
+    "sanitize-html": "2.19.0",
     "ssh2": "^1.17.0",
     "stripe": "^22.6.2",
     "tar-stream": "^3.2.1",
     "tsx": "^4.23.13",
     "undici": "^7.29.1",
-    "ws": "^8.21.3"
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",
