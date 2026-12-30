@@ -97,8 +97,9 @@ To reduce back-and-forth, include:
 ## Response expectations
 
 New external Issues, ready-for-review pull requests, and Discussions receive an automated
-acknowledgement so the thread is visibly in Nora's response queue. Draft pull requests enter the queue
-and start their clock only when marked ready. A scheduled audit posts a maintainer reminder after
+acknowledgement so the thread is visibly in Nora's response queue. Issues and Discussions get it when
+they are opened; pull requests get it from an hourly sweep, so within about an hour. Draft pull
+requests enter the queue and start their clock only when marked ready. A scheduled audit posts a maintainer reminder after
 twelve days without a human response and escalates after the fourteen-day target is exceeded.
 
 Maintainers aim to acknowledge complete bug reports, pull requests, and Discussions within fourteen
