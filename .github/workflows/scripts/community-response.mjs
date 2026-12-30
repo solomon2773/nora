@@ -48,6 +48,20 @@ export function classifyResponseState(
   };
 }
 
+export function pullRequestNeedsAcknowledgement({
+  draft = false,
+  authorAssociation,
+  authorType,
+  comments = [],
+  reviews = [],
+} = {}) {
+  if (draft === true) return false;
+  if (!isExternalThread({ authorAssociation, authorType })) return false;
+  if (hasMarker(comments, ACK_MARKER)) return false;
+  // A queue receipt after a maintainer has already answered would only add noise.
+  return !hasMaintainerResponse(comments, reviews);
+}
+
 export function pullRequestResponseStart({ createdAt, draft = false, timeline = [] } = {}) {
   if (draft) return null;
   let latestReadyAt = null;
@@ -303,10 +317,9 @@ async function acknowledge() {
     return;
   }
 
-  const thread = eventName === "pull_request_target" ? event.pull_request : event.issue;
+  const thread = event.issue;
   if (
     !thread ||
-    (eventName === "pull_request_target" && thread.draft === true) ||
     !isExternalThread({
       authorAssociation: thread.author_association,
       authorType: thread.user?.type,
@@ -316,13 +329,41 @@ async function acknowledge() {
   }
   const comments = await issueComments(owner, repo, thread.number);
   if (!hasMarker(comments, ACK_MARKER)) {
-    await postIssueComment(
-      owner,
-      repo,
-      thread.number,
-      buildAcknowledgement(eventName === "pull_request_target" ? "pull request" : "issue"),
-    );
+    await postIssueComment(owner, repo, thread.number, buildAcknowledgement("issue"));
   }
+}
+
+// Pull requests cannot be acknowledged from their own event: pull_request_target
+// is blocked by default in public repositories, and a fork's pull_request run
+// has a read-only token. A scheduled sweep covers every open pull request, so a
+// missed run is caught by the next one.
+async function acknowledgePullRequests() {
+  const { owner, repo } = repositoryCoordinates();
+  const acknowledged = [];
+  const pulls = await paginate(
+    `/repos/${owner}/${repo}/pulls?state=open&sort=created&direction=asc`,
+  );
+
+  for (const pull of pulls) {
+    const author = {
+      authorAssociation: pull.author_association,
+      authorType: pull.user?.type,
+    };
+    if (pull.draft === true || !isExternalThread(author)) continue;
+    const comments = await issueComments(owner, repo, pull.number);
+    const reviews = await pullReviews(owner, repo, pull.number);
+    if (!pullRequestNeedsAcknowledgement({ draft: pull.draft, ...author, comments, reviews })) {
+      continue;
+    }
+    await postIssueComment(owner, repo, pull.number, buildAcknowledgement("pull request"));
+    acknowledged.push(`#${pull.number}`);
+  }
+
+  await writeStepSummary([
+    "## Pull request acknowledgement sweep",
+    "",
+    `- Queue receipts posted: ${acknowledged.length ? acknowledged.join(", ") : "none"}`,
+  ]);
 }
 
 async function openDiscussions(owner, repo) {
@@ -441,8 +482,9 @@ async function audit() {
 async function main() {
   const command = process.argv[2];
   if (command === "acknowledge") return acknowledge();
+  if (command === "acknowledge-pull-requests") return acknowledgePullRequests();
   if (command === "audit") return audit();
-  throw new Error("Usage: community-response.mjs <acknowledge|audit>");
+  throw new Error("Usage: community-response.mjs <acknowledge|acknowledge-pull-requests|audit>");
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {

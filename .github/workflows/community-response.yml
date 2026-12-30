@@ -1,18 +1,19 @@
 name: Community Response
 
+# Pull requests are acknowledged by an hourly sweep, not on open. Since
+# 2026-12-02 GitHub blocks pull_request_target in public repositories unless an
+# Actions event policy allows it, and a plain pull_request run from a fork gets a
+# read-only token that cannot comment. A schedule needs neither.
 on:
   issues:
     types:
       - opened
-  pull_request_target:
-    types:
-      - opened
-      - ready_for_review
   discussion:
     types:
       - created
   schedule:
-    - cron: "17 8 * * *"
+    - cron: "17 8 * * *" # daily response-deadline audit
+    - cron: "47 * * * *" # hourly pull request acknowledgement sweep
   workflow_dispatch:
 
 permissions:
@@ -22,15 +23,12 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: community-response-${{ github.event_name == 'schedule' && 'audit' || github.run_id }}
+  group: community-response-${{ github.event.schedule == '17 8 * * *' && 'audit' || github.event.schedule == '47 * * * *' && 'sweep' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   acknowledge:
-    if: >-
-      github.event_name == 'issues' ||
-      github.event_name == 'pull_request_target' ||
-      github.event_name == 'discussion'
+    if: github.event_name == 'issues' || github.event_name == 'discussion'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,8 +43,24 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node .github/workflows/scripts/community-response.mjs acknowledge
 
+  acknowledge-pull-requests:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '47 * * * *'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Acknowledge open pull requests that have no queue receipt yet
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node .github/workflows/scripts/community-response.mjs acknowledge-pull-requests
+
   audit-response-deadlines:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '17 8 * * *'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
