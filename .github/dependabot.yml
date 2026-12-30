@@ -59,6 +59,15 @@ updates:
       # and lift this once ts-jest and Next.js both support 7.
       - dependency-name: typescript
         versions: [">=7"]
+      # backend-api passes an undici Agent to Node's built-in fetch as its
+      # dispatcher (logSearch.ts), and fetch comes from the undici bundled with
+      # Node — 7.x on Node 24. An undici 8 Agent fails every such request with
+      # "invalid onRequestStart method", which would break log search and
+      # export against S3/R2. __tests__/undiciDispatcher.test.ts covers the
+      # pairing. Lift this when the Node release in .nvmrc bundles undici 8, or
+      # when objectStorage.ts calls undici's own fetch instead.
+      - dependency-name: undici
+        versions: [">=8"]
       # @kubernetes/client-node 2.0.0 cannot be validated with what we have, and
       # the Kubernetes adapter is a GA deploy target — the wrong place to land an
       # unverified major.
