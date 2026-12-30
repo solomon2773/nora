@@ -114,3 +114,18 @@ test("monitoring events handles data.events wrapper structure", async () => {
     api.get = originalGet;
   }
 });
+
+test("monitoring tail prints each event once regardless of how its UUID sorts", () => {
+  const oldest = { id: "ffffffff-0000-4000-8000-000000000000" };
+  const middle = { id: "00000000-0000-4000-8000-000000000000" };
+  const newest = { id: "88888888-0000-4000-8000-000000000000" };
+
+  const first = monitoring.takeUnseenEvents([middle, oldest], new Set());
+  assert.deepStrictEqual(first.unseen, [oldest, middle]);
+
+  const second = monitoring.takeUnseenEvents([newest, middle, oldest], first.seenIds);
+  assert.deepStrictEqual(second.unseen, [newest]);
+
+  const third = monitoring.takeUnseenEvents([newest, middle, oldest], second.seenIds);
+  assert.deepStrictEqual(third.unseen, []);
+});
