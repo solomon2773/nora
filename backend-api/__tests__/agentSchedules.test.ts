@@ -78,6 +78,65 @@ describe("createSchedule validation", () => {
   });
 });
 
+describe("updateSchedule validation", () => {
+  const restart = {
+    id: "s1",
+    agent_id: "a1",
+    name: "nightly",
+    cron: "0 3 * * *",
+    timezone: "UTC",
+    action_type: "restart",
+    prompt: null,
+    enabled: true,
+  };
+
+  // Answer the lookup with `existing`, and echo it back from the UPDATE.
+  function mockExisting(existing) {
+    mockDb.query.mockResolvedValue({ rows: [existing] });
+  }
+  const updateCall = () => mockDb.query.mock.calls.find(([sql]) => /^UPDATE/.test(sql));
+
+  it("rejects switching to the prompt action when no prompt is stored", async () => {
+    mockExisting(restart);
+    await expect(
+      schedules.updateSchedule("a1", "s1", { action_type: "prompt" }),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/prompt/i) });
+    expect(updateCall()).toBeUndefined();
+  });
+
+  it("rejects clearing the prompt of a prompt schedule", async () => {
+    mockExisting({ ...restart, action_type: "prompt", prompt: "hello" });
+    await expect(schedules.updateSchedule("a1", "s1", { prompt: " " })).rejects.toMatchObject({
+      statusCode: 400,
+    });
+    expect(updateCall()).toBeUndefined();
+  });
+
+  it("allows switching to the prompt action when a prompt is supplied or stored", async () => {
+    mockExisting(restart);
+    await schedules.updateSchedule("a1", "s1", { action_type: "prompt", prompt: "hello" });
+    expect(updateCall()[1]).toEqual(expect.arrayContaining(["prompt", "hello"]));
+
+    mockDb.query.mockReset();
+    mockExisting({ ...restart, prompt: "kept from before" });
+    await schedules.updateSchedule("a1", "s1", { action_type: "prompt" });
+    expect(updateCall()[1]).toEqual(expect.arrayContaining(["prompt"]));
+  });
+
+  it("applies the camelCase actionType alias that create also accepts", async () => {
+    mockExisting({ ...restart, action_type: "prompt", prompt: "hello" });
+    await schedules.updateSchedule("a1", "s1", { actionType: "stop" });
+    expect(updateCall()[0]).toMatch(/action_type = \$1/);
+    expect(updateCall()[1][0]).toBe("stop");
+  });
+
+  it("still lets a schedule saved without a prompt be paused", async () => {
+    mockExisting({ ...restart, action_type: "prompt", prompt: null });
+    await schedules.updateSchedule("a1", "s1", { enabled: false });
+    expect(updateCall()[0]).toMatch(/enabled = /);
+  });
+});
+
 describe("sweepDueSchedules", () => {
   function fakeClient(dueRows) {
     const calls = [];
