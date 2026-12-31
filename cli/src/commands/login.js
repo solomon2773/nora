@@ -34,4 +34,12 @@ async function run(_args, flags) {
   if (next.workspaceId) console.log(`Workspace: ${next.workspaceId}`);
 }
 
-module.exports = { run, describe: "Save Nora host + API token to ~/.nora/config.json" };
+module.exports = {
+  describe: "Save Nora host + API token to ~/.nora/config.json",
+  options: [
+    ["--host <url>", "Nora origin, e.g. https://nora.example.com (required on first login)"],
+    ["--token <key>", "API key starting with nora_ (required)"],
+    ["--workspace <id>", "Set the active workspace"],
+  ],
+  run,
+};

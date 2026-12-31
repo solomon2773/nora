@@ -1,9 +1,14 @@
 // Tiny argv parser — no external dependency. Recognizes:
-//   --flag value       (next token is the value unless it starts with --)
+//   --flag value       (next token is the value unless it starts with --, or the
+//                       flag is a known switch from BOOLEAN_FLAGS)
 //   --flag=value
 //   --flag             (boolean true)
 //   positional args (everything that isn't a flag)
 // Returns { positional: string[], flags: Record<string, string|boolean> }.
+
+// Switches that never take a value. Without this list a switch placed before a
+// command would swallow it: `nora agents --json list` would lose `list`.
+const BOOLEAN_FLAGS = new Set(["allow-destructive", "fresh", "help", "json", "version"]);
 
 function parseArgs(argv) {
   const positional = [];
@@ -20,7 +25,7 @@ function parseArgs(argv) {
       }
       const name = token.slice(2);
       const next = argv[i + 1];
-      if (next === undefined || next.startsWith("--")) {
+      if (BOOLEAN_FLAGS.has(name) || next === undefined || next.startsWith("--")) {
         flags[name] = true;
         i += 1;
       } else {
