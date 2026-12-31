@@ -5,8 +5,10 @@
 //
 // Repeat alerts are suppressed from persisted last_alerted_pct: an alert at
 // 80% won't re-fire at 81%, only when the bucket advances from soft to hard.
+// Once spend falls back below a threshold, that threshold can alert again.
 
 const db = require("./db");
+const { alertedBucket, bucketFor, rearmedAlertPct } = require("./budgetAlertState");
 
 const VALID_PERIODS = new Set(["daily", "weekly", "monthly"]);
 
@@ -119,6 +121,7 @@ const BUDGET_PERIOD_DAYS = { daily: 1, weekly: 7, monthly: 30 };
 /**
  * Return newly alertable soft or hard crossings using each budget's own
  * rolling 1-, 7-, or 30-day spend rather than the viewer-selected cost window.
+ * Budgets whose spend has fallen have their persisted alert state re-armed.
  *
  * @param {string} workspaceId - Workspace whose budgets should be evaluated.
  * @param {number} _ignoredViewerWindowUsd - Legacy viewer-window value, intentionally ignored.
@@ -138,20 +141,13 @@ async function evaluateBudgetCrossings(workspaceId, _ignoredViewerWindowUsd, dep
     }
     const currentUsd = spendByPeriod.get(periodDays);
     const pct = budget.limitUsd > 0 ? Math.floor((currentUsd / budget.limitUsd) * 100) : 0;
-    let bucket = "none";
-    if (pct >= 100) bucket = "hard";
-    else if (pct >= budget.softThresholdPct) bucket = "soft";
+    const bucket = bucketFor(pct, budget.softThresholdPct);
+    const rearmedPct = rearmedAlertPct(budget, pct);
+    if (rearmedPct !== undefined) await rearmBudgetAlert(budget, rearmedPct);
     if (bucket === "none") continue;
 
     // Skip if we already alerted for this bucket (or higher).
-    const lastBucket =
-      budget.lastAlertedPct == null
-        ? "none"
-        : budget.lastAlertedPct >= 100
-          ? "hard"
-          : budget.lastAlertedPct >= budget.softThresholdPct
-            ? "soft"
-            : "none";
+    const lastBucket = alertedBucket(budget);
     if (lastBucket === "hard") continue;
     if (lastBucket === "soft" && bucket === "soft") continue;
 
@@ -178,6 +174,27 @@ async function recordBudgetAlert(budgetId, pct) {
       [budgetId, pct],
     )
     .catch((err) => console.error("Failed to record budget alert:", err.message));
+}
+
+/**
+ * Best-effort lowering of persisted alert state once spend has fallen, so the
+ * next crossing alerts again. The compare-and-set keeps a stale check from
+ * erasing an alert that a concurrent check has just recorded.
+ *
+ * @param {Object} budget - Budget whose alert state should be lowered.
+ * @param {number|null} pct - Replacement percentage, or `null` to clear it.
+ * @returns {Promise<void>} Resolves even when the write fails.
+ */
+async function rearmBudgetAlert(budget, pct) {
+  await db
+    .query(
+      `UPDATE workspace_budgets
+          SET last_alerted_pct = $2,
+              updated_at = NOW()
+        WHERE id = $1 AND last_alerted_pct = $3`,
+      [budget.id, pct, budget.lastAlertedPct],
+    )
+    .catch((err) => console.error("Failed to re-arm budget alert:", err.message));
 }
 
 module.exports = {
