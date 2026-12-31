@@ -410,7 +410,21 @@ async function evaluateAndDeliver(eventType, message, metadata = {}) {
     return true;
   });
 
-  if (matches.length === 0) return;
+  await deliverToRules(matches, eventType, message, metadata);
+}
+
+/**
+ * Send an event through the given rules' channels and record each firing.
+ * Pattern, workspace, and enabled checks belong to the caller.
+ *
+ * @param {Array} rules - Rules with `id`, `name`, `workspace_id`, and `channels`.
+ * @param {string} eventType - Event type reported to the channels.
+ * @param {string} message - Human-readable alert message.
+ * @param {Object} metadata - Event context.
+ * @returns {Promise<void>}
+ */
+async function deliverToRules(rules, eventType, message, metadata) {
+  if (rules.length === 0) return;
 
   // redisQueue is required lazily so unit tests that don't mock it (and have
   // no Redis available) aren't pulled into a connection on import.
@@ -426,7 +440,7 @@ async function evaluateAndDeliver(eventType, message, metadata = {}) {
   const inlinePayload = { eventType, message, metadata, firedAt };
 
   await Promise.all(
-    matches.map(async (rule) => {
+    rules.map(async (rule) => {
       const channels = Array.isArray(rule.channels) ? rule.channels : [];
       const inlineErrors = [];
       for (const channel of channels) {
@@ -459,6 +473,26 @@ async function evaluateAndDeliver(eventType, message, metadata = {}) {
       }
       await recordFiring(rule.id, inlineErrors.join("; ") || null);
     }),
+  );
+}
+
+/**
+ * Send a synthetic event through one rule only. Sibling rules with an
+ * overlapping pattern stay quiet, and a disabled rule still delivers so its
+ * channels can be checked before it is turned on.
+ *
+ * @param {Object} rule - Serialized rule, as returned by `getRule`.
+ * @returns {Promise<void>}
+ */
+async function sendTestEvent(rule) {
+  const eventType = rule.eventPattern.endsWith(".*")
+    ? `${rule.eventPattern.slice(0, -2)}.test`
+    : rule.eventPattern;
+  await deliverToRules(
+    [{ id: rule.id, name: rule.name, workspace_id: rule.workspaceId, channels: rule.channels }],
+    eventType,
+    `Nora test alert from rule "${rule.name}"`,
+    { workspace: { id: rule.workspaceId }, test: true },
   );
 }
 
@@ -499,6 +533,7 @@ module.exports = {
   patternMatches,
   recordDeliveryFailure,
   runAlertDeliveryJob,
+  sendTestEvent,
   serializeRule,
   updateRule,
 };
