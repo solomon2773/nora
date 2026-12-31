@@ -41,6 +41,12 @@ The [upgrade guide](https://docs.norafleet.ai/guides/upgrades) has the full list
 - **`PLATFORM_MODE=paas` is now called hosted mode** and only controls safety checks for instances
   that strangers can sign up to.
 
+### Fixed
+
+- **A stopped command no longer counts as still running.** After Nora stopped a timed-out command in
+  an agent, it could report that the command was not confirmed stopped, because the exited process
+  had not been cleaned up by the system yet. Nora now checks whether the process is really running.
+
 ### Removed
 
 - **Billing:** Stripe checkout, customer portal, webhook, plans, plan settings, and the `stripe`
