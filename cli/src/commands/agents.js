@@ -24,7 +24,7 @@ async function get(args) {
   console.log(JSON.stringify(agent, null, 2));
 }
 
-async function action(name) {
+function action(name) {
   return async (args) => {
     const id = args[0];
     if (!id) throw new Error(`usage: nora agents ${name} <agent-id>`);

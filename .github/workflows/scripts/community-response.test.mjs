@@ -11,6 +11,7 @@ import {
   hasMaintainerResponse,
   isExternalThread,
   isMaintainerAssociation,
+  pullRequestNeedsAcknowledgement,
   pullRequestResponseStart,
 } from "./community-response.mjs";
 
@@ -100,4 +101,52 @@ test("draft pull requests enter the response clock only when marked ready", () =
   );
   assert.equal(dayEleven.needsReminder, false);
   assert.equal(dayTwelve.needsReminder, true);
+});
+
+test("the acknowledgement sweep targets ready external pull requests that nobody has answered", () => {
+  const external = { authorAssociation: "FIRST_TIME_CONTRIBUTOR", authorType: "User" };
+
+  assert.equal(pullRequestNeedsAcknowledgement(external), true);
+  assert.equal(
+    pullRequestNeedsAcknowledgement({
+      ...external,
+      comments: [{ body: "Thanks!", author_association: "NONE" }],
+    }),
+    true,
+  );
+
+  assert.equal(pullRequestNeedsAcknowledgement({ ...external, draft: true }), false);
+  assert.equal(
+    pullRequestNeedsAcknowledgement({ authorAssociation: "OWNER", authorType: "User" }),
+    false,
+  );
+  assert.equal(
+    pullRequestNeedsAcknowledgement({ authorAssociation: "CONTRIBUTOR", authorType: "Bot" }),
+    false,
+  );
+  assert.equal(
+    pullRequestNeedsAcknowledgement({
+      ...external,
+      comments: [{ body: `${ACK_MARKER}\n\nThanks`, author_association: "NONE" }],
+    }),
+    false,
+  );
+});
+
+test("the acknowledgement sweep stays quiet once a maintainer has responded", () => {
+  const external = { authorAssociation: "NONE", authorType: "User" };
+  assert.equal(
+    pullRequestNeedsAcknowledgement({
+      ...external,
+      comments: [{ body: "Looking at this now.", author_association: "OWNER" }],
+    }),
+    false,
+  );
+  assert.equal(
+    pullRequestNeedsAcknowledgement({
+      ...external,
+      reviews: [{ body: "", author_association: "COLLABORATOR" }],
+    }),
+    false,
+  );
 });

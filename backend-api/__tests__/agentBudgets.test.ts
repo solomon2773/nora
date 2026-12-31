@@ -223,6 +223,63 @@ describe("checkAndEnforce", () => {
   });
 });
 
+describe("alert re-arming", () => {
+  const rearmWrites = (dbClient) =>
+    dbClient.calls.filter((c) => /UPDATE agent_budgets[\s\S]*last_alerted_pct = \$3/.test(c.sql));
+
+  async function check(lastAlertedPct, spend) {
+    const dbClient = fakeDb({ budgets: [budgetRow({ last_alerted_pct: lastAlertedPct })] });
+    const logEvent = jest.fn();
+    await agentBudgets.checkAndEnforce(runningAgent(), {
+      dbClient,
+      costResolver: jest.fn().mockResolvedValue({ total_cost: spend }),
+      stopRuntime: jest.fn().mockResolvedValue(undefined),
+      logEvent,
+    });
+    return { writes: rearmWrites(dbClient).map((c) => c.params), logEvent };
+  }
+
+  it("clears the alert state once spend falls well below the soft threshold", async () => {
+    expect((await check(110, 1)).writes).toEqual([["b-1", null, 110]]);
+    expect((await check(85, 7.4)).writes).toEqual([["b-1", null, 85]]);
+  });
+
+  it("re-arms only the hard cap when spend falls back into the soft range", async () => {
+    const { writes, logEvent } = await check(110, 9);
+    expect(writes).toEqual([["b-1", 90, 110]]);
+    expect(logEvent).not.toHaveBeenCalled();
+  });
+
+  it("leaves the state alone while spend hovers at a threshold", async () => {
+    expect((await check(80, 7.9)).writes).toEqual([]);
+    expect((await check(100, 9.9)).writes).toEqual([]);
+    expect((await check(110, 11)).writes).toEqual([]);
+    expect((await check(null, 1)).writes).toEqual([]);
+  });
+
+  it("alerts for a second overspend after the first has aged out", async () => {
+    const row = budgetRow();
+    const dbClient = {
+      query: jest.fn(async (sql, params) => {
+        if (sql.includes("FROM agent_budgets")) return { rows: [{ ...row }] };
+        if (sql.includes("UPDATE agent_budgets")) row.last_alerted_pct = params[1];
+        return { rows: [] };
+      }),
+    };
+    const logEvent = jest.fn();
+    for (const spend of [11, 11, 0, 11]) {
+      await agentBudgets.checkAndEnforce(runningAgent(), {
+        dbClient,
+        costResolver: jest.fn().mockResolvedValue({ total_cost: spend }),
+        stopRuntime: jest.fn().mockResolvedValue(undefined),
+        logEvent,
+      });
+    }
+    const exceeded = logEvent.mock.calls.filter(([type]) => type === "agent.budget_exceeded");
+    expect(exceeded).toHaveLength(2);
+  });
+});
+
 describe("sweepAgentBudgets", () => {
   it("checks every budgeted live agent and isolates per-agent failures", async () => {
     const agents = [

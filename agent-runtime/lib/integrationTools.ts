@@ -57,14 +57,16 @@ function loadModuleFromKnownRoots(moduleName, extraPaths = []) {
   return require(require.resolve(moduleName, { paths: searchPaths }));
 }
 
-// sanitize-html is pinned to an exact 2.17.5 in BOTH agent-runtime and
-// backend-api, and the two must stay in lockstep. 2.17.5 is the first release
-// carrying the GHSA-vccv-cmxp-4j9h fix, and the last one before sanitize-html
-// moved to htmlparser2 v12, which is pure ESM with no CommonJS build. The
-// resolution order below means backend-api's Jest suite can end up loading
-// either copy depending on whether agent-runtime/node_modules exists, so a
-// range that lets one side drift to >=2.17.6 breaks those tests wherever the
-// ESM copy wins. Relax the pin only once Jest can transform ESM dependencies.
+// sanitize-html is pinned to the same exact version in BOTH agent-runtime and
+// backend-api, and the two must stay in lockstep: the resolution order below
+// means backend-api can load either copy, depending on whether
+// agent-runtime/node_modules exists.
+//
+// Since 2.17.6 sanitize-html depends on htmlparser2 v12, which is pure ESM with
+// no CommonJS build. Node 24 loads it through require(esm). Jest only does the
+// same when started with --experimental-vm-modules, which backend-api's
+// `npm test` script passes. 2.19.0 is the first release whose htmlparser2 pulls
+// a domutils with the fixes for GHSA-42h4-gpjh-8xhf and its five siblings.
 function getSanitizeHtml() {
   if (!sanitizeHtmlLib) {
     sanitizeHtmlLib = loadModuleFromKnownRoots("sanitize-html", [

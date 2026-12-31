@@ -5,6 +5,7 @@ import AdminLayout from "../components/AdminLayout";
 import { useToast } from "../components/Toast";
 import { fetchWithAuth } from "../lib/api";
 import { formatDateTime } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 
 type CheckStatus = "ok" | "warn" | "fail";
 type Check = { id: string; label: string; status: CheckStatus; detail?: string };
@@ -35,6 +36,7 @@ const STATUS_META: Record<
 };
 
 function HealthBadge({ status }: { status: CheckStatus }) {
+  const { t } = useI18n();
   const meta = STATUS_META[status] || STATUS_META.fail;
   return (
     <span
@@ -43,12 +45,13 @@ function HealthBadge({ status }: { status: CheckStatus }) {
         meta.badge,
       )}
     >
-      {meta.label}
+      {t(meta.label)}
     </span>
   );
 }
 
 export default function HealthPage() {
+  const { t } = useI18n();
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -61,16 +64,16 @@ export default function HealthPage() {
         if (res.ok) {
           setReport(await res.json());
         } else {
-          toast.error("Failed to load health report");
+          toast.error(t("Failed to load health report"));
         }
       } catch (error: any) {
-        toast.error(error?.message || "Failed to load health report");
+        toast.error(error?.message || t("Failed to load health report"));
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [toast],
+    [t, toast],
   );
 
   useEffect(() => {
@@ -89,10 +92,10 @@ export default function HealthPage() {
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-col gap-1">
             <h1 className="text-2xl font-black tracking-tight text-slate-900">
-              Control-plane health
+              {t("Control-plane health")}
             </h1>
             <p className="text-sm text-slate-500">
-              Self-check of the Nora control plane. Also available from the CLI as{" "}
+              {t("Self-check of the Nora control plane. Also available from the CLI as")}{" "}
               <code className="rounded bg-slate-100 px-1.5 py-0.5 text-xs">nora doctor</code>.
             </p>
           </div>
@@ -106,7 +109,7 @@ export default function HealthPage() {
             className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white transition-colors hover:bg-slate-700 disabled:opacity-50"
           >
             {refreshing ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
-            Re-run
+            {t("Re-run")}
           </button>
         </header>
 
@@ -115,7 +118,7 @@ export default function HealthPage() {
             <Loader2 className="animate-spin text-slate-400" />
           </div>
         ) : !report ? (
-          <p className="text-sm text-slate-500">No report available.</p>
+          <p className="text-sm text-slate-500">{t("No report available.")}</p>
         ) : (
           <>
             <section
@@ -132,13 +135,13 @@ export default function HealthPage() {
               <div className="flex flex-col">
                 <span className="text-lg font-black text-slate-900">
                   {overall === "ok"
-                    ? "All systems healthy"
+                    ? t("All systems healthy")
                     : overall === "warn"
-                      ? "Attention recommended"
-                      : "Action required"}
+                      ? t("Attention recommended")
+                      : t("Action required")}
                 </span>
                 <span className="text-xs text-slate-500">
-                  Generated {formatDateTime(report.generatedAt)}
+                  {t("Generated")} {formatDateTime(report.generatedAt)}
                 </span>
               </div>
             </section>
@@ -154,7 +157,7 @@ export default function HealthPage() {
                   >
                     <Icon size={20} className={clsx("mt-0.5 shrink-0", meta.icon_color)} />
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
-                      <span className="text-sm font-bold text-slate-900">{check.label}</span>
+                      <span className="text-sm font-bold text-slate-900">{t(check.label)}</span>
                       <span className="text-sm text-slate-500">{check.detail}</span>
                     </div>
                     <HealthBadge status={check.status} />
