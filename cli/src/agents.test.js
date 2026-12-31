@@ -38,3 +38,38 @@ for (const name of ["start", "stop", "restart", "redeploy"]) {
     });
   });
 }
+
+test("agents versions prints the ids that agents rollback needs", async () => {
+  const rows = [
+    {
+      id: "8b1f0c1e-0000-4000-8000-000000000003",
+      versionNumber: 3,
+      source: "edit",
+      message: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      config: { files: [] },
+    },
+  ];
+  const logs = [];
+  const originalLog = console.log;
+  const originalGet = api.get;
+
+  console.log = (msg) => logs.push(msg);
+  api.get = async (path) => {
+    assert.strictEqual(path, "/api/agents/agent-1/versions");
+    return rows;
+  };
+
+  try {
+    await agents.subcommands.versions.run(["agent-1"], {});
+    assert.match(logs[0], /^ID\s+VERSION\s+SOURCE/);
+    assert.match(logs[2], new RegExp(`^${rows[0].id}\\s+v3\\s+edit`));
+
+    logs.length = 0;
+    await agents.subcommands.versions.run(["agent-1"], { json: true });
+    assert.deepStrictEqual(JSON.parse(logs.join("\n")), rows);
+  } finally {
+    console.log = originalLog;
+    api.get = originalGet;
+  }
+});

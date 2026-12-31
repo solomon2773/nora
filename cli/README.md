@@ -41,8 +41,9 @@ nora agents start  <id>
 nora agents stop   <id>
 nora agents restart <id>
 nora agents redeploy <id>
-nora agents versions <id>        # configuration history
-nora agents rollback <id> <vid>  # restore a prior version
+nora agents versions <id>        # configuration history, with version ids
+nora agents versions <id> --json # machine-readable history, including configs
+nora agents rollback <id> <vid>  # restore a prior version (<vid> is an ID from `versions`)
 
 nora monitoring metrics          # current metrics
 nora monitoring metrics --json   # machine-readable metrics
