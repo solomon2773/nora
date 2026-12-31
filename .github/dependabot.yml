@@ -46,6 +46,15 @@ updates:
       # and lift this once ts-jest and Next.js both support 7.
       - dependency-name: typescript
         versions: [">=7"]
+      # backend-api passes an undici Agent to Node's built-in fetch as its
+      # dispatcher (logSearch.ts), and fetch comes from the undici bundled with
+      # Node — 7.x on Node 24. An undici 8 Agent fails every such request with
+      # "invalid onRequestStart method", which would break log search and
+      # export against S3/R2. __tests__/undiciDispatcher.test.ts covers the
+      # pairing. Lift this when the Node release in .nvmrc bundles undici 8, or
+      # when objectStorage.ts calls undici's own fetch instead.
+      - dependency-name: undici
+        versions: [">=8"]
       # @kubernetes/client-node 2.0.0 cannot be validated with what we have, and
       # the Kubernetes adapter is a GA deploy target — the wrong place to land an
       # unverified major.
@@ -81,6 +90,16 @@ updates:
         versions: [">=3"]
       - dependency-name: "@opentelemetry/api"
         versions: [">=1.10.0"]
+      # The Stripe SDK is only loaded when PaaS billing is configured:
+      # billing.ts requires it when STRIPE_SECRET_KEY is set, and the
+      # /stripe/webhook route when BILLING_ENABLED=true. The unit suite unsets
+      # the key and CI runs with BILLING_ENABLED=false, so no check ever loads
+      # the package — a major bump passes green without being exercised once
+      # (#504, 22 -> 23, did exactly that). Hold on the 22.x line, where minor
+      # and patch updates still arrive through the grouped PR, until a major
+      # can be checked against Stripe test mode.
+      - dependency-name: stripe
+        versions: [">=23"]
     # Minor and patch updates land as one grouped PR per directory; majors stay
     # individual so a breaking bump is reviewed on its own.
     groups:

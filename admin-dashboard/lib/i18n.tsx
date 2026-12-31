@@ -8,6 +8,8 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/router";
+import { HEALTH_TRANSLATIONS } from "./healthTranslations";
+import { QUEUE_TRANSLATIONS } from "./queueTranslations";
 import { REMOTE_HOST_TRANSLATIONS } from "./remoteHostTranslations";
 
 export const LOCALES = ["en", "es", "fr", "zh-Hans", "zh-Hant"] as const;
@@ -26,6 +28,8 @@ const TRANSLATIONS = {
   es: {
     Inactive: "Inactivo",
     ...REMOTE_HOST_TRANSLATIONS.es,
+    ...QUEUE_TRANSLATIONS.es,
+    ...HEALTH_TRANSLATIONS.es,
     "Deleted {count} owned agents": "Eliminados {count} agentes propios",
     "Showing {start}-{end} of {total} events": "Mostrando {start}-{end} de {total} eventos",
     "Page {page} of {total}": "Pagina {page} de {total}",
@@ -279,6 +283,8 @@ const TRANSLATIONS = {
   fr: {
     Inactive: "Inactif",
     ...REMOTE_HOST_TRANSLATIONS.fr,
+    ...QUEUE_TRANSLATIONS.fr,
+    ...HEALTH_TRANSLATIONS.fr,
     "Deleted {count} owned agents": "{count} agents possedes supprimes",
     "Showing {start}-{end} of {total} events": "Affichage de {start}-{end} sur {total} evenements",
     "Page {page} of {total}": "Page {page} sur {total}",
@@ -532,6 +538,8 @@ const TRANSLATIONS = {
   "zh-Hans": {
     Inactive: "未活动",
     ...REMOTE_HOST_TRANSLATIONS["zh-Hans"],
+    ...QUEUE_TRANSLATIONS["zh-Hans"],
+    ...HEALTH_TRANSLATIONS["zh-Hans"],
     "Deleted {count} owned agents": "已删除 {count} 个自有代理",
     "Showing {start}-{end} of {total} events": "显示第 {start}-{end} 条，共 {total} 条事件",
     "Page {page} of {total}": "第 {page} 页，共 {total} 页",
@@ -779,6 +787,8 @@ const TRANSLATIONS = {
   "zh-Hant": {
     Inactive: "未啟用",
     ...REMOTE_HOST_TRANSLATIONS["zh-Hant"],
+    ...QUEUE_TRANSLATIONS["zh-Hant"],
+    ...HEALTH_TRANSLATIONS["zh-Hant"],
     "Deleted {count} owned agents": "已刪除 {count} 個自有代理",
     "Showing {start}-{end} of {total} events": "顯示第 {start}-{end} 筆，共 {total} 筆事件",
     "Page {page} of {total}": "第 {page} 頁，共 {total} 頁",

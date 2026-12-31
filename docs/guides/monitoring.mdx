@@ -196,6 +196,7 @@ Nora enforces budgets automatically:
 
 - When spend crosses the soft threshold, Nora emits an `agent.budget_soft_exceeded` event as an early warning.
 - When spend reaches 100% of a period's limit, Nora pauses the runtime automatically, emits `agent.budget_exceeded`, and sets `paused_reason = budget_exceeded`.
+- Each threshold alerts once per crossing. It can alert again after spend falls at least 5 percentage points below it, for example as older usage leaves the rolling window or after you raise the limit.
 - Manually starting a still-over-cap agent clears `paused_reason`, but the budget sweep re-pauses it on its next cycle (within roughly a minute) while it remains over cap.
 
 Manage budgets through the API with `GET /api/agents/:id/budget`, `PUT /api/agents/:id/budget`, and `DELETE /api/agents/:id/budget/:budgetId` (see the [agents API reference](/api/agents)).
