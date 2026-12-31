@@ -12,7 +12,7 @@
   "dependencies": {
     "@kubernetes/client-node": "^1.4.0",
     "axios": "^1.22.0",
-    "bullmq": "^6.3.4",
+    "bullmq": "^6.9.10",
     "dockerode": "5.0.1",
     "ioredis": "^6.0.0",
     "pg": "^8.23.0",
