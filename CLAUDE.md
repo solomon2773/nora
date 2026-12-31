@@ -44,8 +44,8 @@ cd frontend-dashboard && npm install && npm run dev
 
 ```bash
 # Backend unit tests (Jest, in backend-api/__tests__)
-cd backend-api && npm test              # jest --forceExit --detectOpenHandles
-cd backend-api && npx jest path/to/file # single test file
+cd backend-api && npm test                 # jest with --experimental-vm-modules, --forceExit, --detectOpenHandles
+cd backend-api && npm test -- path/to/file # single test file (a bare `npx jest` lacks the flag)
 
 # Marketing-site unit tests (node:test via tsx; also run in ci-compose)
 cd frontend-marketing && npm test
@@ -65,7 +65,7 @@ cd e2e && npm run capture:operator-readme   # Regenerate README screenshots
 
 CI is split across `.github/workflows/ci-quality.yml`, `.github/workflows/ci-security.yml`, `.github/workflows/ci-compose.yml`, and `.github/workflows/ci-codeql.yml` on pull requests and pushes to `master` under Node 24. npm advisory auditing is deliberately **not** a per-PR blocking check — `npm audit` queries the live advisory DB, so an unchanged lockfile would flip red whenever an unrelated advisory is published. It runs instead on a schedule in `.github/workflows/dependency-audit.yml` (daily + `workflow_dispatch`), with Dependabot security updates handling remediation; the blocking `Security gate` in `ci-security.yml` covers only the deterministic checks (secret scan, license policy, infra validation).
 
-Remote Hosts page copy is defined in `admin-dashboard/lib/remoteHostTranslations.ts`. Keep visible JSX text and user-facing attributes behind `useI18n().t()`; `remoteHostsI18n.test.ts` checks this boundary and requires every used key in all supported non-English locales.
+Remote Hosts page copy is defined in `admin-dashboard/lib/remoteHostTranslations.ts`. Keep visible JSX text and user-facing attributes behind `useI18n().t()`; `remoteHostsI18n.test.ts` checks this boundary and requires every used key in all supported non-English locales. The queue and health pages follow the same rule, with copy in `queueTranslations.ts` and `healthTranslations.ts`.
 
 ## Architecture
 

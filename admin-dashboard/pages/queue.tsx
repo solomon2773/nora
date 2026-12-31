@@ -13,6 +13,7 @@ import MetricCard from "../components/MetricCard";
 import { useToast } from "../components/Toast";
 import { fetchWithAuth } from "../lib/api";
 import { formatCount, formatDateTime } from "../lib/format";
+import { useI18n } from "../lib/i18n";
 
 function formatJobPayload(data) {
   try {
@@ -23,6 +24,7 @@ function formatJobPayload(data) {
 }
 
 export default function QueuePage() {
+  const { t } = useI18n();
   const [metrics, setMetrics] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [selectedJobId, setSelectedJobId] = useState("");
@@ -53,11 +55,11 @@ export default function QueuePage() {
       }
     } catch (error) {
       console.error("Failed to load queue view:", error);
-      toast.error(error.message || "Failed to load queue");
+      toast.error(error.message || t("Failed to load queue"));
     } finally {
       setLoading(false);
     }
-  }, [toast]);
+  }, [t, toast]);
 
   useEffect(() => {
     loadData();
@@ -76,14 +78,14 @@ export default function QueuePage() {
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(payload.error || "Failed to retry job");
+        throw new Error(payload.error || t("Failed to retry job"));
       }
 
-      toast.success("Job requeued");
+      toast.success(t("Job requeued"));
       loadData();
     } catch (error) {
       console.error("Failed to retry DLQ job:", error);
-      toast.error(error.message || "Failed to retry job");
+      toast.error(error.message || t("Failed to retry job"));
     } finally {
       setRetryLoadingId("");
     }
@@ -91,32 +93,32 @@ export default function QueuePage() {
 
   const cards = [
     {
-      label: "Waiting",
+      label: t("Waiting"),
       value: formatCount(queue.waiting ?? 0),
       icon: Clock3,
       tone: "blue",
-      caption: "Queued deploy jobs",
+      caption: t("Queued deploy jobs"),
     },
     {
-      label: "Active",
+      label: t("Active"),
       value: formatCount(queue.active ?? 0),
       icon: RefreshCw,
       tone: "purple",
-      caption: "Currently processing",
+      caption: t("Currently processing"),
     },
     {
-      label: "Completed",
+      label: t("Completed"),
       value: formatCount(queue.completed ?? 0),
       icon: CheckCircle2,
       tone: "emerald",
-      caption: "Finished deployments",
+      caption: t("Finished deployments"),
     },
     {
-      label: "Failed / DLQ",
+      label: t("Failed / DLQ"),
       value: formatCount(jobs.length),
       icon: TriangleAlert,
       tone: jobs.length > 0 ? "red" : "orange",
-      caption: "Jobs needing retry or inspection",
+      caption: t("Jobs needing retry or inspection"),
     },
   ];
 
@@ -126,14 +128,15 @@ export default function QueuePage() {
         <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div>
             <p className="text-[11px] font-black uppercase tracking-[0.2em] text-red-500">
-              Queue Admin
+              {t("Queue Admin")}
             </p>
             <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950">
-              Deployment queue and DLQ
+              {t("Deployment queue and DLQ")}
             </h1>
             <p className="mt-2 max-w-2xl text-sm font-medium leading-relaxed text-slate-500">
-              Inspect queue pressure, review failed jobs, and retry dead-lettered deployments
-              without leaving the admin surface.
+              {t(
+                "Inspect queue pressure, review failed jobs, and retry dead-lettered deployments without leaving the admin surface.",
+              )}
             </p>
           </div>
 
@@ -145,7 +148,7 @@ export default function QueuePage() {
             className="inline-flex items-center gap-2 self-start rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-700 shadow-sm transition-all hover:-translate-y-0.5 hover:bg-slate-50 hover:shadow-md"
           >
             <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-            Refresh
+            {t("Refresh")}
           </button>
         </header>
 
@@ -160,10 +163,10 @@ export default function QueuePage() {
             <div className="flex items-center justify-between gap-4">
               <div>
                 <h2 className="text-lg font-black tracking-tight text-slate-950">
-                  Dead-letter jobs
+                  {t("Dead-letter jobs")}
                 </h2>
                 <p className="mt-1 text-sm font-medium text-slate-500">
-                  Most recent failed deploy jobs retained for operator recovery.
+                  {t("Most recent failed deploy jobs retained for operator recovery.")}
                 </p>
               </div>
             </div>
@@ -176,7 +179,7 @@ export default function QueuePage() {
               ) : jobs.length === 0 ? (
                 <div className="flex h-56 flex-col items-center justify-center rounded-[1.5rem] border border-dashed border-slate-200 bg-slate-50 text-center text-slate-400">
                   <CheckCircle2 size={34} className="mb-3 text-emerald-500" />
-                  <p className="text-sm font-semibold">DLQ is empty.</p>
+                  <p className="text-sm font-semibold">{t("DLQ is empty.")}</p>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -195,18 +198,18 @@ export default function QueuePage() {
                         <div className="flex items-start justify-between gap-4">
                           <div className="min-w-0">
                             <p className="truncate text-sm font-semibold text-slate-950">
-                              {job.name || "Deploy job"}
+                              {job.name || t("Deploy job")}
                             </p>
                             <p className="mt-1 line-clamp-2 text-xs text-slate-500">
-                              {job.failedReason || "No failure reason recorded"}
+                              {job.failedReason || t("No failure reason recorded")}
                             </p>
                           </div>
                           <span className="shrink-0 rounded-full bg-slate-900 px-3 py-1 text-[11px] font-bold uppercase tracking-[0.16em] text-white">
-                            {formatCount(job.attemptsMade)} tries
+                            {formatCount(job.attemptsMade)} {t("tries")}
                           </span>
                         </div>
                         <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.18em] text-slate-400">
-                          Failed {formatDateTime(job.finishedOn || job.timestamp)}
+                          {t("Failed")} {formatDateTime(job.finishedOn || job.timestamp)}
                         </p>
                       </button>
                     );
@@ -219,9 +222,11 @@ export default function QueuePage() {
           <section className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <h2 className="text-lg font-black tracking-tight text-slate-950">Job detail</h2>
+                <h2 className="text-lg font-black tracking-tight text-slate-950">
+                  {t("Job detail")}
+                </h2>
                 <p className="mt-1 text-sm font-medium text-slate-500">
-                  Inspect payloads and retry failed work from the DLQ.
+                  {t("Inspect payloads and retry failed work from the DLQ.")}
                 </p>
               </div>
               {selectedJob ? (
@@ -235,7 +240,7 @@ export default function QueuePage() {
                   ) : (
                     <RotateCcw size={15} />
                   )}
-                  Retry job
+                  {t("Retry job")}
                 </button>
               ) : null}
             </div>
@@ -243,22 +248,22 @@ export default function QueuePage() {
             {!selectedJob ? (
               <div className="mt-6 flex h-56 flex-col items-center justify-center rounded-[1.5rem] border border-dashed border-slate-200 bg-slate-50 text-center text-slate-400">
                 <AlertTriangle size={34} className="mb-3 opacity-60" />
-                <p className="text-sm font-semibold">Select a DLQ job to inspect it.</p>
+                <p className="text-sm font-semibold">{t("Select a DLQ job to inspect it.")}</p>
               </div>
             ) : (
               <div className="mt-6 space-y-5">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="rounded-[1.5rem] bg-slate-50 px-4 py-4">
                     <p className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
-                      Job Name
+                      {t("Job Name")}
                     </p>
                     <p className="mt-2 text-sm font-semibold text-slate-950">
-                      {selectedJob.name || "Deploy job"}
+                      {selectedJob.name || t("Deploy job")}
                     </p>
                   </div>
                   <div className="rounded-[1.5rem] bg-slate-50 px-4 py-4">
                     <p className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
-                      Attempts
+                      {t("Attempts")}
                     </p>
                     <p className="mt-2 text-sm font-semibold text-slate-950">
                       {formatCount(selectedJob.attemptsMade)}
@@ -266,7 +271,7 @@ export default function QueuePage() {
                   </div>
                   <div className="rounded-[1.5rem] bg-slate-50 px-4 py-4">
                     <p className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
-                      Created
+                      {t("Created")}
                     </p>
                     <p className="mt-2 text-sm font-semibold text-slate-950">
                       {formatDateTime(selectedJob.timestamp)}
@@ -274,7 +279,7 @@ export default function QueuePage() {
                   </div>
                   <div className="rounded-[1.5rem] bg-slate-50 px-4 py-4">
                     <p className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
-                      Failed
+                      {t("Failed")}
                     </p>
                     <p className="mt-2 text-sm font-semibold text-slate-950">
                       {formatDateTime(selectedJob.finishedOn)}
@@ -284,16 +289,16 @@ export default function QueuePage() {
 
                 <div className="rounded-[1.5rem] border border-red-100 bg-red-50/60 px-4 py-4">
                   <p className="text-[11px] font-black uppercase tracking-[0.18em] text-red-500">
-                    Failure Reason
+                    {t("Failure Reason")}
                   </p>
                   <p className="mt-2 text-sm font-semibold text-red-900">
-                    {selectedJob.failedReason || "No failure reason recorded"}
+                    {selectedJob.failedReason || t("No failure reason recorded")}
                   </p>
                 </div>
 
                 <div className="rounded-[1.5rem] border border-slate-200 bg-slate-950">
                   <div className="border-b border-slate-800 px-4 py-3 text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
-                    Job Payload
+                    {t("Job Payload")}
                   </div>
                   <pre className="max-h-[420px] overflow-auto p-4 text-xs leading-relaxed text-slate-200">
                     {formatJobPayload(selectedJob.data)}
