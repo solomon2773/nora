@@ -28,6 +28,7 @@ const OSS_REPO_URL = "https://github.com/solomon2773/nora";
 const STAR_URL = OSS_REPO_URL;
 const RELEASES_URL = `${OSS_REPO_URL}/releases/latest`;
 const CONTRIBUTING_URL = `${OSS_REPO_URL}/blob/master/CONTRIBUTING.md`;
+const LICENSE_URL = `${OSS_REPO_URL}/blob/master/LICENSE`;
 const COMMUNITY_URL = `${OSS_REPO_URL}/discussions`;
 const DOCS_URL = "https://docs.norafleet.ai";
 const QUICKSTART_URL = `${DOCS_URL}/quickstart`;
@@ -692,9 +693,14 @@ export default function Home() {
               >
                 Community
               </a>
-              <Link href="/pricing" className="hover:text-brand-ink">
+              <a
+                href={LICENSE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="hover:text-brand-ink"
+              >
                 License
-              </Link>
+              </a>
               <Link href="/privacy" className="hover:text-brand-ink">
                 Privacy
               </Link>

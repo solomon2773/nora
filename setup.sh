@@ -1647,32 +1647,51 @@ ok "DB_PASSWORD           (48-char hex)"
 header "Platform Configuration"
 
 printf "  Platform Mode:\n"
-printf "    1) Self-hosted (default) — operator sets resource limits\n"
-printf "    2) PaaS — Stripe billing with plan-locked resources\n"
+printf "    1) Self-hosted (default) — for you or people you trust\n"
+printf "    2) Hosted — strangers can sign up, so stricter safety checks apply\n"
 printf "  Select [1/2]: "
 read -r mode_answer < /dev/tty
 
-MAX_VCPU="16"
-MAX_RAM_MB="32768"
-MAX_DISK_GB="500"
-MAX_AGENTS="50"
-
 if [[ "$mode_answer" == "2" ]]; then
   PLATFORM_MODE="paas"
-  ok "PaaS mode — configure Stripe keys in .env after setup"
+  ok "Hosted mode"
 else
   PLATFORM_MODE="selfhosted"
-  echo ""
-  printf "  Max vCPU per agent [16]: "
-  read -r input < /dev/tty; MAX_VCPU="${input:-16}"
-  printf "  Max RAM (MB) per agent [32768]: "
-  read -r input < /dev/tty; MAX_RAM_MB="${input:-32768}"
-  printf "  Max Disk (GB) per agent [500]: "
-  read -r input < /dev/tty; MAX_DISK_GB="${input:-500}"
-  printf "  Max agents per user [50]: "
-  read -r input < /dev/tty; MAX_AGENTS="${input:-50}"
-  ok "Self-hosted: ${MAX_VCPU} vCPU, ${MAX_RAM_MB}MB RAM, ${MAX_DISK_GB}GB disk, ${MAX_AGENTS} agents"
+  ok "Self-hosted mode"
 fi
+
+# Ask for an optional whole-number limit. Blank means no limit.
+prompt_optional_limit() {
+  local label="$1" minimum="$2" answer
+  while true; do
+    printf "  %s [no limit]: " "$label" > /dev/tty
+    read -r answer < /dev/tty
+    if [ -z "$answer" ]; then
+      return 0
+    fi
+    if [[ "$answer" =~ ^[0-9]{1,9}$ ]] && [ "$((10#$answer))" -ge "$minimum" ]; then
+      printf "%s" "$((10#$answer))"
+      return 0
+    fi
+    printf "  Enter a whole number of %s or greater, or leave it blank.\n" "$minimum" > /dev/tty
+  done
+}
+
+format_limit() {
+  if [ -n "$1" ]; then printf "%s%s" "$1" "$2"; else printf "no limit"; fi
+}
+
+echo ""
+printf "  Limits are optional. Press Enter for no limit.\n"
+if [ "$PLATFORM_MODE" = "paas" ]; then
+  warn "Anyone who signs up can use this host up to the limits you set here."
+fi
+MAX_VCPU="$(prompt_optional_limit "Max vCPU per agent" 1)"
+MAX_RAM_MB="$(prompt_optional_limit "Max RAM (MB) per agent" 512)"
+MAX_DISK_GB="$(prompt_optional_limit "Max disk (GB) per agent" 1)"
+MAX_AGENTS="$(prompt_optional_limit "Max agents per user" 0)"
+LIMITS_SUMMARY="vCPU $(format_limit "$MAX_VCPU" ""), RAM $(format_limit "$MAX_RAM_MB" "MB"), disk $(format_limit "$MAX_DISK_GB" "GB"), agents per user $(format_limit "$MAX_AGENTS" "")"
+ok "Limits: ${LIMITS_SUMMARY}"
 
 # ── Deploy backends ──────────────────────────────────────────
 
@@ -1953,8 +1972,8 @@ fi
 # ── Bootstrap Admin Account ──────────────────────────────────
 
 if [ "$PLATFORM_MODE" = "paas" ]; then
-  header "Bootstrap Admin Account (Required for PaaS)"
-  printf "  Hosted PaaS requires an explicit bootstrap administrator.\n"
+  header "Bootstrap Admin Account (Required for hosted mode)"
+  printf "  Hosted mode requires an explicit bootstrap administrator.\n"
 else
   header "Bootstrap Admin Account (Optional)"
   printf "  Leave both fields blank to claim the first admin after boot.\n"
@@ -1971,7 +1990,7 @@ while true; do
 
   if [ -z "$admin_email_input" ] && [ -z "$admin_pass_input" ]; then
     if [ "$PLATFORM_MODE" = "paas" ]; then
-      warn "Hosted PaaS cannot expose first-account admin claim. Configure the bootstrap administrator."
+      warn "Hosted mode cannot expose first-account admin claim. Configure the bootstrap administrator."
       continue
     fi
     DEFAULT_ADMIN_EMAIL=""
@@ -2212,7 +2231,7 @@ SIGNUP_RECAPTCHA_SECRET=${SIGNUP_RECAPTCHA_SECRET}
 # ── Platform Mode ────────────────────────────────────────────
 PLATFORM_MODE=${PLATFORM_MODE}
 
-# ── Self-hosted limits (only when PLATFORM_MODE=selfhosted) ──
+# ── Limits (blank means no limit) ────────────────────────────
 MAX_VCPU=${MAX_VCPU}
 MAX_RAM_MB=${MAX_RAM_MB}
 MAX_DISK_GB=${MAX_DISK_GB}
@@ -2222,8 +2241,9 @@ MAX_AGENTS=${MAX_AGENTS}
 # Leave storage destination vars empty to use Admin Settings (default: local volume).
 NORA_BACKUP_STORAGE=
 NORA_BACKUP_DIR=
-NORA_BACKUP_LIMIT_PER_AGENT=10
-NORA_BACKUP_STORAGE_MB=51200
+# Blank means no limit. Retention is a cleanup schedule and defaults to 30 days.
+NORA_BACKUP_LIMIT_PER_AGENT=
+NORA_BACKUP_STORAGE_MB=
 NORA_BACKUP_RETENTION_DAYS=30
 BACKUP_WORKER_CONCURRENCY=2
 NORA_BACKUP_JOB_TIMEOUT_MS=1800000
@@ -2251,13 +2271,6 @@ NORA_BACKUP_SSH_USERNAME=
 NORA_BACKUP_SSH_REMOTE_PATH=
 NORA_BACKUP_SSH_PRIVATE_KEY=
 NORA_BACKUP_SSH_PASSWORD=
-
-# ── Billing (only when PLATFORM_MODE=paas) ───────────────────
-BILLING_ENABLED=false
-STRIPE_SECRET_KEY=
-STRIPE_WEBHOOK_SECRET=
-STRIPE_PRICE_PRO=
-STRIPE_PRICE_ENTERPRISE=
 
 # ── Release Tracking / Admin Upgrade Banner ─────────────────
 NORA_CURRENT_VERSION=${NORA_CURRENT_VERSION}
@@ -2395,11 +2408,11 @@ else
 fi
 
 if [ "$PLATFORM_MODE" = "paas" ]; then
-  printf "  Mode:         PaaS (Stripe billing)\n"
+  printf "  Mode:         Hosted\n"
 else
   printf "  Mode:         Self-hosted\n"
-  printf "  Limits:       %svCPU / %sMB / %sGB / %s agents\n" "$MAX_VCPU" "$MAX_RAM_MB" "$MAX_DISK_GB" "$MAX_AGENTS"
 fi
+printf "  Limits:       %s\n" "$LIMITS_SUMMARY"
 
 printf "  Families:     %s\n" "$ENABLED_RUNTIME_FAMILIES"
 printf "  Backends:     %s\n" "$ENABLED_BACKENDS"
@@ -2497,6 +2510,5 @@ echo "    Star Nora:          https://github.com/solomon2773/nora"
 echo "    Public site:        https://norafleet.ai"
 echo "    Log in:             https://norafleet.ai/login"
 echo "    Create account:     https://norafleet.ai/signup"
-echo "    OSS / PaaS mode:    https://norafleet.ai/pricing"
 echo "    Start paths:        https://github.com/solomon2773/nora/blob/master/SUPPORT.md"
 echo ""

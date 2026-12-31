@@ -137,30 +137,54 @@ curl http://localhost:8080/api/health
 { "status": "ok" }
 ```
 
+### Your limits
+
+```
+GET /limits
+```
+
+Returns the signed-in user's limits and current usage, including any values an administrator set for them. A `null` limit means no limit. Requires session authentication. See [Limits](/configuration/platform-modes#limits).
+
+```json theme={null}
+{
+  "agent_limit": 3,
+  "agent_limit_source": "platform_setting",
+  "agents_used": 2,
+  "is_unlimited": false,
+  "max_vcpu": null,
+  "max_ram_mb": 8192,
+  "max_disk_gb": null,
+  "managed_backups_enabled": true,
+  "backup_limit_per_agent": null,
+  "backup_storage_mb": null,
+  "backup_retention_days": 30,
+  "backup_storage_used_bytes": 0
+}
+```
+
+The response has more fields than shown here. Your instance lists them all at `/api/api-docs`.
+
 ### Platform config
 
 ```
 GET /config/platform
 ```
 
-Returns the platform mode, runtime/deploy catalogs, safe public feature capabilities, and, in self-hosted deployments, the operator-configured resource limits.
+Returns the platform mode, runtime/deploy catalogs, safe public feature capabilities, and the limits the operator set.
 
 <ResponseField name="mode" type="string">
   Platform mode. One of `selfhosted` or `paas`.
 </ResponseField>
 
-<ResponseField name="selfhosted" type="object | null">
-  Resource limits when `mode` is not `paas`, otherwise `null`.
+<ResponseField name="limits" type="object">
+  Operator limits. `null` means no limit.
 
   <Expandable title="properties">
-    <ResponseField name="max_vcpu" type="number">Maximum vCPU per agent.</ResponseField>
-    <ResponseField name="max_ram_mb" type="number">Maximum RAM in MB per agent.</ResponseField>
-    <ResponseField name="max_disk_gb" type="number">Maximum disk in GB per agent.</ResponseField>
+    <ResponseField name="max_vcpu" type="number | null">Maximum vCPU per agent.</ResponseField>
+    <ResponseField name="max_ram_mb" type="number | null">Maximum RAM in MB per agent.</ResponseField>
+    <ResponseField name="max_disk_gb" type="number | null">Maximum disk in GB per agent.</ResponseField>
+    <ResponseField name="max_agents" type="number | null">Maximum agents per user.</ResponseField>
   </Expandable>
-</ResponseField>
-
-<ResponseField name="billingEnabled" type="boolean">
-  Whether Stripe billing is active.
 </ResponseField>
 
 <ResponseField name="capabilities.localDockerDemo" type="object">

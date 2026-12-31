@@ -273,19 +273,11 @@ jest.mock("../../workers/provisioner/logs/logDeletion.ts", () => ({
     deletedSpans: 0,
   }),
 }));
-jest.mock("../billing", () => ({
-  BILLING_ENABLED: false,
-  PLATFORM_MODE: "selfhosted",
-  IS_PAAS: false,
-  SELFHOSTED_LIMITS: { max_vcpu: 16, max_ram_mb: 32768, max_disk_gb: 500, max_agents: 50 },
-  enforceLimits: jest.fn().mockResolvedValue({
-    allowed: true,
-    subscription: { plan: "selfhosted", vcpu: 2, ram_mb: 2048, disk_gb: 20 },
-  }),
-  getSubscription: jest.fn().mockResolvedValue({ plan: "selfhosted" }),
-  createCheckoutSession: jest.fn(),
-  createPortalSession: jest.fn(),
-  handleWebhookEvent: jest.fn(),
+const mockPlatformLimits = {};
+jest.mock("../limits", () => ({
+  ...jest.requireActual("../limits"),
+  PLATFORM_LIMITS: mockPlatformLimits,
+  enforceAgentLimit: jest.fn().mockResolvedValue({ allowed: true, limits: {} }),
 }));
 jest.mock("../llmProviders", () => ({
   getAvailableProviders: jest.fn().mockReturnValue([]),
@@ -580,7 +572,13 @@ beforeEach(() => {
   delete process.env.ENABLED_SANDBOX_PROFILES;
   delete process.env.KUBERNETES_SERVICE_HOST;
   delete process.env.NEXTAUTH_URL;
-  require("../billing").IS_PAAS = false;
+  delete process.env.PLATFORM_MODE;
+  Object.assign(mockPlatformLimits, {
+    max_vcpu: null,
+    max_ram_mb: null,
+    max_disk_gb: null,
+    max_agents: null,
+  });
   mockStats.mockReset().mockResolvedValue({
     backend_type: "docker",
     capabilities: { cpu: true, memory: true, network: true, disk: true, pids: true },
@@ -3504,10 +3502,11 @@ describe("POST /agents/adopt (external runtime)", () => {
   });
 
   it("enforces the agent quota (adopted runtimes still occupy a slot)", async () => {
-    require("../billing").enforceLimits.mockResolvedValueOnce({
+    require("../limits").enforceAgentLimit.mockResolvedValueOnce({
       allowed: false,
-      error: "Agent limit reached",
-      subscription: { plan: "free" },
+      code: "agent_limit_reached",
+      error: "Agent limit reached (3/3). Contact your administrator.",
+      limits: { agent_limit: 3 },
     });
     const res = await auth(
       request(app).post("/agents/adopt").send({
@@ -3516,7 +3515,12 @@ describe("POST /agents/adopt (external runtime)", () => {
         gateway_token: ADOPTED_GATEWAY_TOKEN,
       }),
     );
-    expect(res.status).toBe(402);
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({
+      code: "agent_limit_reached",
+      error: "Agent limit reached (3/3). Contact your administrator.",
+      limits: { agent_limit: 3 },
+    });
     expect(mockDb.query).not.toHaveBeenCalled();
   });
 });
@@ -4083,7 +4087,7 @@ describe("POST /agents/deploy", () => {
     expect(res.status).toBe(403);
     expect(res.body).toMatchObject({ code: "session_required" });
     expect(mockDb.query).not.toHaveBeenCalled();
-    expect(require("../billing").enforceLimits).not.toHaveBeenCalled();
+    expect(require("../limits").enforceAgentLimit).not.toHaveBeenCalled();
     expect(mockAddDeploymentJob).not.toHaveBeenCalled();
   });
 
@@ -4112,7 +4116,7 @@ describe("POST /agents/deploy", () => {
           code: "session_required",
         }),
       );
-      expect(require("../billing").enforceLimits).not.toHaveBeenCalled();
+      expect(require("../limits").enforceAgentLimit).not.toHaveBeenCalled();
       expect(mockAssertRemoteHostExecutionTargetAvailable).not.toHaveBeenCalled();
       expect(mockDb.query).not.toHaveBeenCalled();
       expect(mockAddDeploymentJob).not.toHaveBeenCalled();
@@ -4586,7 +4590,8 @@ describe("POST /agents/deploy", () => {
     },
   );
 
-  it("sanitizes deploy input and clamps self-hosted resource requests", async () => {
+  it("sanitizes deploy input and keeps the size inside the operator's limits", async () => {
+    Object.assign(mockPlatformLimits, { max_vcpu: 16, max_ram_mb: 32768, max_disk_gb: 500 });
     mockDb.query
       .mockResolvedValueOnce({
         rows: [{ id: "a-sanitized", name: "BadName", status: "queued", user_id: "user-1" }],
@@ -4913,50 +4918,34 @@ describe("POST /agents/deploy", () => {
     expect(persisted[19].name).toBe("skill-19");
   });
 
-  it("uses operator-managed deployment defaults in PaaS mode", async () => {
-    const billing = require("../billing");
-    billing.IS_PAAS = true;
-    billing.enforceLimits.mockResolvedValueOnce({
-      allowed: true,
-      subscription: {
-        plan: "pro",
-        status: "active",
-        vcpu: 99,
-        ram_mb: 99999,
-        disk_gb: 999,
-      },
-    });
-    mockGetDeploymentDefaults.mockResolvedValueOnce({
-      vcpu: 4,
-      ram_mb: 4096,
-      disk_gb: 50,
-    });
+  it.each(["selfhosted", "paas"])(
+    "gives an agent the size its owner asked for when no limits are set in %s mode",
+    async (platformMode) => {
+      process.env.PLATFORM_MODE = platformMode;
+      mockDb.query
+        .mockResolvedValueOnce({
+          rows: [{ id: "a-sized", name: "Sized Agent", status: "queued", user_id: "user-1" }],
+        })
+        .mockResolvedValueOnce({ rows: [] });
 
-    mockDb.query
-      .mockResolvedValueOnce({
-        rows: [{ id: "a-paas", name: "PaaS Agent", status: "queued", user_id: "user-1" }],
-      })
-      .mockResolvedValueOnce({ rows: [] });
+      const res = await auth(
+        request(app).post("/agents/deploy").send({
+          name: "Sized Agent",
+          vcpu: 64,
+          ram_mb: 262144,
+          disk_gb: 4000,
+        }),
+      );
 
-    const res = await auth(
-      request(app).post("/agents/deploy").send({
-        name: "PaaS Agent",
-        vcpu: 12,
-        ram_mb: 12288,
-        disk_gb: 200,
-      }),
-    );
-
-    expect(res.status).toBe(200);
-    expect(mockAddDeploymentJob).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: "a-paas",
-        specs: { vcpu: 4, ram_mb: 4096, disk_gb: 50 },
-      }),
-    );
-
-    billing.IS_PAAS = false;
-  });
+      expect(res.status).toBe(200);
+      expect(mockAddDeploymentJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: "a-sized",
+          specs: { vcpu: 64, ram_mb: 262144, disk_gb: 4000 },
+        }),
+      );
+    },
+  );
 });
 
 describe("Agent file and export routes", () => {
@@ -5280,7 +5269,7 @@ describe("POST /agents/:id/duplicate", () => {
           code: "session_required",
         }),
       );
-      expect(require("../billing").enforceLimits).not.toHaveBeenCalled();
+      expect(require("../limits").enforceAgentLimit).not.toHaveBeenCalled();
       expect(mockAssertRemoteHostExecutionTargetAvailable).not.toHaveBeenCalled();
       expect(mockDb.query).toHaveBeenCalledTimes(
         sourcePlacement.deploy_target === "remote-docker" ? 1 : 2,
@@ -5432,6 +5421,42 @@ describe("POST /agents/:id/duplicate", () => {
         sandbox: "standard",
         specs: { vcpu: 4, ram_mb: 4096, disk_gb: 50 },
       }),
+    );
+  });
+
+  it("keeps a duplicate inside limits that were lowered after the source was created", async () => {
+    Object.assign(mockPlatformLimits, { max_vcpu: 2, max_ram_mb: 2048 });
+    mockDb.query
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            id: "a-large-source",
+            name: "Large Agent",
+            user_id: "user-1",
+            status: "stopped",
+            sandbox_type: "standard",
+            vcpu: 8,
+            ram_mb: 16384,
+            disk_gb: 50,
+            template_payload: JSON.stringify({ files: [], memoryFiles: [] }),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [{ id: "a-large-copy", name: "Large Copy", status: "queued", user_id: "user-1" }],
+      })
+      .mockResolvedValue({ rows: [] });
+
+    const res = await auth(
+      request(app).post("/agents/a-large-source/duplicate").send({
+        name: "Large Copy",
+        clone_mode: "files_only",
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(mockAddDeploymentJob).toHaveBeenCalledWith(
+      expect.objectContaining({ specs: { vcpu: 2, ram_mb: 2048, disk_gb: 50 } }),
     );
   });
 

@@ -3,11 +3,13 @@ process.env.ENCRYPTION_KEY = "1".repeat(64);
 
 const mockDb = { query: jest.fn() };
 jest.mock("../db", () => mockDb);
-jest.mock("../billing", () => ({
-  IS_PAAS: false,
-  BILLING_ENABLED: false,
-  getSubscription: jest.fn(async () => ({ status: "active", managed_backups_enabled: true })),
-  getBackupUsage: jest.fn(async () => ({ count: 0, bytes: 0 })),
+jest.mock("../limits", () => ({
+  ...jest.requireActual("../limits"),
+  getUserLimits: jest.fn(async () => ({ managed_backups_enabled: true })),
+  getBackupUsage: jest.fn(async () => ({
+    backup_storage_used_bytes: 0,
+    backup_count_for_agent: 0,
+  })),
 }));
 
 const { deleteBackup, listUserBackups } = require("../backups");

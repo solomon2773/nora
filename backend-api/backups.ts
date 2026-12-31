@@ -12,7 +12,12 @@ const tar = require("tar-stream");
 const objectStorage = require("../agent-runtime/lib/objectStorage");
 
 const db = require("./db");
-const billing = require("./billing");
+const {
+  backupStorageLimitBytes,
+  enforceBackupLimits,
+  getBackupUsage,
+  getUserLimits,
+} = require("./limits");
 const { addBackupJob, addDeploymentJob, cancelDeploymentJobsForAgent } = require("./redisQueue");
 const containerManager = require("./containerManager");
 const { getBackupSettings, getBackupStorageConfig } = require("./platformSettings");
@@ -419,8 +424,18 @@ async function loadBackup(
   return result.rows[0] || null;
 }
 
-function expiresAtForSubscription(subscription = {}) {
-  const days = Number.parseInt(subscription.backup_retention_days, 10);
+function assertManagedBackupsEnabled(limits = {}) {
+  if (limits.managed_backups_enabled) return;
+  const error = createHttpError(
+    "Managed backups are turned off for your account. Contact your administrator.",
+    403,
+  );
+  error.code = "managed_backups_disabled";
+  throw error;
+}
+
+function backupExpiresAt(limits = {}) {
+  const days = Number.parseInt(limits.backup_retention_days, 10);
   if (!Number.isFinite(days) || days <= 0) return null;
   return new Date(Date.now() + days * 86400000);
 }
@@ -442,10 +457,10 @@ async function createAgentBackup({ userId, agentId, actorId = userId, name = "" 
   // owner's positive grant rather than stale agent ownership alone.
   await assertRemoteHostAgentUse(agent, { includeProfile: false });
 
-  const limits = await billing.enforceBackupLimits(userId, { agentId });
-  if (!limits.allowed) {
-    const error = createHttpError(limits.error, 402);
-    error.subscription = limits.subscription;
+  const limitDecision = await enforceBackupLimits(userId, { agentId });
+  if (!limitDecision.allowed) {
+    const error = createHttpError(limitDecision.error, 403);
+    error.code = limitDecision.code;
     throw error;
   }
 
@@ -489,7 +504,7 @@ async function createAgentBackup({ userId, agentId, actorId = userId, name = "" 
         },
       }),
       actorId,
-      expiresAtForSubscription(limits.subscription),
+      backupExpiresAt(limitDecision.limits),
     ],
   );
   return serializeBackup(result.rows[0]);
@@ -537,7 +552,7 @@ async function createInstallationBackup({ actorId, name = "" } = {}) {
 async function listAgentBackups(userId, agentId) {
   const agent = await loadOwnedAgent(agentId, userId);
   if (!agent) throw createHttpError("Agent not found", 404);
-  const [rows, subscription, usage] = await Promise.all([
+  const [rows, limits, usage] = await Promise.all([
     db.query(
       `SELECT *
          FROM backups
@@ -548,12 +563,12 @@ async function listAgentBackups(userId, agentId) {
         ORDER BY created_at DESC`,
       [userId, agentId],
     ),
-    billing.getSubscription(userId),
-    billing.getBackupUsage(userId, { agentId }),
+    getUserLimits(userId),
+    getBackupUsage(userId, { agentId }),
   ]);
   return {
     backups: rows.rows.map(serializeBackup),
-    entitlement: subscription,
+    entitlement: limits,
     usage,
   };
 }
@@ -571,7 +586,7 @@ async function listAgentBackups(userId, agentId) {
  * @returns {Promise<Object>} Owned agent backups, entitlement, and usage.
  */
 async function listUserBackups(userId) {
-  const [rows, subscription, usage] = await Promise.all([
+  const [rows, limits, usage] = await Promise.all([
     db.query(
       `SELECT b.*, a.name AS agent_name, (a.id IS NOT NULL) AS agent_exists
          FROM backups b
@@ -582,8 +597,8 @@ async function listUserBackups(userId) {
         ORDER BY b.created_at DESC`,
       [userId],
     ),
-    billing.getSubscription(userId),
-    billing.getBackupUsage(userId, {}),
+    getUserLimits(userId),
+    getBackupUsage(userId, {}),
   ]);
   return {
     backups: rows.rows.map((row) => ({
@@ -593,7 +608,7 @@ async function listUserBackups(userId) {
       // say so rather than implying it restores into something still running.
       agent_exists: row.agent_exists === true,
     })),
-    entitlement: subscription,
+    entitlement: limits,
     usage,
   };
 }
@@ -618,7 +633,7 @@ async function listAdminBackups() {
 async function getAgentBackupSchedule(userId, agentId) {
   const agent = await loadOwnedAgent(agentId, userId);
   if (!agent) throw createHttpError("Agent not found", 404);
-  const [scheduleResult, subscription] = await Promise.all([
+  const [scheduleResult, limits] = await Promise.all([
     db.query(
       `SELECT *
          FROM backup_schedules
@@ -628,7 +643,7 @@ async function getAgentBackupSchedule(userId, agentId) {
         LIMIT 1`,
       [userId, agentId],
     ),
-    billing.getSubscription(userId),
+    getUserLimits(userId),
   ]);
   return {
     schedule: serializeSchedule(scheduleResult.rows[0]) || {
@@ -640,7 +655,7 @@ async function getAgentBackupSchedule(userId, agentId) {
       user_id: userId,
       agent_id: agentId,
     },
-    entitlement: subscription,
+    entitlement: limits,
   };
 }
 
@@ -656,11 +671,9 @@ async function updateAgentBackupSchedule(userId, agentId, input = {}) {
   const agent = await loadOwnedAgent(agentId, userId);
   if (!agent) throw createHttpError("Agent not found", 404);
 
-  const subscription = await billing.getSubscription(userId);
+  const limits = await getUserLimits(userId);
   const enabled = parseBoolean(input.enabled, false);
-  if (enabled && !subscription.managed_backups_enabled) {
-    throw createHttpError("Scheduled managed backups are not available on your current plan.", 402);
-  }
+  if (enabled) assertManagedBackupsEnabled(limits);
 
   const frequency = normalizeFrequency(input.frequency, "daily");
   const hourUtc = clampInteger(parseInteger(input.hour_utc ?? input.hourUtc, 2), 0, 23);
@@ -710,7 +723,7 @@ async function updateAgentBackupSchedule(userId, agentId, input = {}) {
 
   return {
     schedule: serializeSchedule(result.rows[0]),
-    entitlement: subscription,
+    entitlement: limits,
   };
 }
 
@@ -943,25 +956,20 @@ async function completeBackup(backup, archiveBuffer, { summary = {}, warnings = 
 
 async function enforceBackupStorageCapacity(backup, archiveBuffer) {
   if (backup.kind !== "agent" || !backup.user_id) return;
-  const subscription = await billing.getSubscription(backup.user_id);
-  if (billing.IS_PAAS && billing.BILLING_ENABLED && subscription.status !== "active") {
-    throw createHttpError("Subscription is not active", 402);
-  }
-  if (!subscription.managed_backups_enabled) {
-    throw createHttpError("Managed backups are not available on your current plan.", 402);
-  }
+  const limits = await getUserLimits(backup.user_id);
+  assertManagedBackupsEnabled(limits);
 
-  const storageLimitBytes = Number.isInteger(subscription.backup_storage_mb)
-    ? subscription.backup_storage_mb * 1024 * 1024
-    : null;
+  const storageLimitBytes = backupStorageLimitBytes(limits);
   if (storageLimitBytes == null) return;
 
-  const usage = await billing.getBackupUsage(backup.user_id, { agentId: backup.agent_id });
+  const usage = await getBackupUsage(backup.user_id, { agentId: backup.agent_id });
   if (usage.backup_storage_used_bytes + archiveBuffer.length > storageLimitBytes) {
-    throw createHttpError(
+    const error = createHttpError(
       "Backup storage limit reached. Delete old backups or contact your administrator.",
-      402,
+      403,
     );
+    error.code = "backup_storage_limit_reached";
+    throw error;
   }
 }
 
@@ -1479,13 +1487,7 @@ async function deleteBackup({ backupId, userId = null, agentId = null, isAdmin =
 async function createRestoreDraft({ backupId, userId, agentId = null }) {
   const backup = await loadBackup(backupId, { userId, agentId });
   if (!backup || backup.kind !== "agent") throw createHttpError("Backup not found", 404);
-  const subscription = await billing.getSubscription(userId);
-  if (billing.IS_PAAS && billing.BILLING_ENABLED && subscription.status !== "active") {
-    throw createHttpError("Subscription is not active", 402);
-  }
-  if (!subscription.managed_backups_enabled) {
-    throw createHttpError("Managed backup restore is not available on your current plan.", 402);
-  }
+  assertManagedBackupsEnabled(await getUserLimits(userId));
   const buffer = await readBackupArchive(backup);
   const manifest = await parseUploadedMigrationBuffer(buffer, `${backup.id}.nora-backup.tgz`, {
     maxBytes: null,

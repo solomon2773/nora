@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 
+const LICENSE_LINK = 'a[href="https://github.com/solomon2773/nora/blob/master/LICENSE"]';
+
 test.describe("Public marketing pages", () => {
   test("landing page exposes the main public paths", async ({ page }) => {
     await page.goto("/");
@@ -13,8 +15,8 @@ test.describe("Public marketing pages", () => {
     await expect(page.locator("#workflow")).toBeVisible();
     await expect(page.locator("footer")).toBeVisible();
 
-    const pricingLink = page.locator('a[href="/pricing"]').first();
-    await expect(pricingLink).toBeVisible();
+    const licenseLink = page.locator(LICENSE_LINK).first();
+    await expect(licenseLink).toBeVisible();
 
     const docsLink = page.locator('a[href="https://docs.norafleet.ai/quickstart"]').first();
     await expect(docsLink).toBeVisible();
@@ -23,18 +25,16 @@ test.describe("Public marketing pages", () => {
     await expect(page.locator("#platform")).toBeInViewport();
   });
 
-  test("pricing, login, and signup entry points are reachable", async ({ page }) => {
-    await page.goto("/pricing");
-    await expect(
-      page.getByRole("heading", { name: /open source licensing with room to operate/i }),
-    ).toBeVisible();
-    await expect(page.getByRole("heading", { name: /what apache 2\.0 means here/i })).toBeVisible();
-    await expect(
-      page
-        .locator('a[href="https://raw.githubusercontent.com/solomon2773/nora/master/setup.sh"]')
-        .first(),
-    ).toBeVisible();
+  test("the retired pricing address leads to the landing page in every locale", async ({
+    page,
+  }) => {
+    for (const prefix of ["", "/es", "/fr", "/zh-Hans", "/zh-Hant"]) {
+      await page.goto(`${prefix}/pricing`);
+      expect(new URL(page.url()).pathname).toBe(prefix || "/");
+    }
+  });
 
+  test("login and signup entry points are reachable", async ({ page }) => {
     await page.goto("/login");
     await expect(
       page.getByRole("heading", { name: /log in to your operator account/i }),
@@ -58,15 +58,14 @@ test.describe("Public marketing pages", () => {
     await expect(
       page.getByRole("link", { name: /prueba la demo sin claves/i }).first(),
     ).toBeVisible();
-    await expect(page.locator('a[href="/es/pricing"]').first()).toBeVisible();
+    await expect(page.locator('a[href="/es/privacy"]').first()).toBeVisible();
 
-    await page.goto("/fr/pricing");
+    await page.goto("/fr");
     await expect(
       page.getByRole("heading", {
-        name: /la licence open source laisse de la place pour operer/i,
+        name: /exécutez openclaw et hermes sur une infrastructure que vous contrôlez/i,
       }),
     ).toBeVisible();
-    await expect(page.getByRole("link", { name: /creer un compte/i }).first()).toBeVisible();
   });
 
   test("localized auth entry points are reachable", async ({ page }) => {
@@ -89,7 +88,7 @@ test.describe("Public marketing pages", () => {
       }),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: /试用零密钥演示/i }).first()).toBeVisible();
-    await expect(page.locator('a[href="/zh-Hans/pricing"]').first()).toBeVisible();
+    await expect(page.locator('a[href="/zh-Hans/privacy"]').first()).toBeVisible();
 
     await page.goto("/zh-Hant/login");
     await expect(page.getByRole("heading", { name: /登入您的操作員帳戶/i })).toBeVisible();

@@ -18,15 +18,6 @@ function matchesUser(user, search) {
   );
 }
 
-function formatPlanLabel(plan, t) {
-  const normalized = String(plan || "free")
-    .trim()
-    .toLowerCase();
-  if (normalized === "selfhosted") return t("Self-hosted");
-  if (!normalized || normalized === "free") return t("Free");
-  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
-}
-
 function formatAgentCap(user, t) {
   if (user?.is_unlimited) return t("Unlimited");
   if (Number.isInteger(user?.agent_limit)) return formatCount(user.agent_limit);
@@ -39,18 +30,19 @@ function formatAgentCapSource(source, t) {
       return t("Admin override");
     case "admin_default_unlimited":
       return t("Admin default");
-    case "default":
+    case "platform_setting":
+      return t("Installation default");
+    case "unlimited":
     default:
-      return t("Default user cap");
+      return t("No limit set");
   }
 }
 
 function formatDefaultAgentCap(user, t) {
-  if (user?.role === "admin") return t("Unlimited");
   if (Number.isInteger(user?.base_agent_limit)) {
     return formatCount(user.base_agent_limit);
   }
-  return "—";
+  return t("Unlimited");
 }
 
 function describeDefaultAgentCap(user, t) {
@@ -63,7 +55,7 @@ function describeDefaultAgentCap(user, t) {
       formatCount(user.base_agent_limit),
     );
   }
-  return t("Leave blank to use the default cap.");
+  return t("Leave blank for no limit.");
 }
 
 function buildLimitDrafts(users = []) {
@@ -491,8 +483,7 @@ export default function UsersPage() {
                               {formatAgentCap(user, t)}
                             </p>
                             <p className="mt-1 text-[11px] font-semibold text-slate-400">
-                              {formatAgentCapSource(user.agent_limit_source, t)} ·{" "}
-                              {formatPlanLabel(user.plan, t)}
+                              {formatAgentCapSource(user.agent_limit_source, t)}
                             </p>
                             {user.agent_limit_source === "admin_override" ? (
                               <p className="mt-1 text-[11px] font-medium text-slate-500">
@@ -513,7 +504,9 @@ export default function UsersPage() {
                                   }))
                                 }
                                 placeholder={
-                                  user.role === "admin" ? t("Unlimited default") : t("Use default")
+                                  user.base_agent_limit == null
+                                    ? t("Unlimited default")
+                                    : t("Use default")
                                 }
                                 className="w-28 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 outline-none transition-colors focus:border-red-200 focus:bg-white"
                               />
@@ -555,7 +548,7 @@ export default function UsersPage() {
                             <p className="mt-1 text-[11px] font-semibold text-slate-400">
                               {user.managed_backups_source === "admin_override"
                                 ? t("Admin override")
-                                : t("Plan/default")}
+                                : t("Installation default")}
                             </p>
                             <div className="mt-3 grid grid-cols-2 gap-2">
                               <select
@@ -571,7 +564,7 @@ export default function UsersPage() {
                                 }
                                 className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 outline-none"
                               >
-                                <option value="">{t("Plan default")}</option>
+                                <option value="">{t("Installation default")}</option>
                                 <option value="true">{t("Enabled")}</option>
                                 <option value="false">{t("Disabled")}</option>
                               </select>

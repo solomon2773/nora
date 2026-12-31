@@ -86,6 +86,7 @@ const COMPLETE_ROUTERS = [
     router: () => require("../routes/hermesSkills"),
     mount: "/hermes-skills",
   },
+  { name: "limits", router: () => require("../routes/limits"), mount: "/limits" },
 ];
 
 // Admin has many browser-only implementation routes. Doctor is the one stable

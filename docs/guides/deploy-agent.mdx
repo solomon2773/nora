@@ -58,14 +58,12 @@ Make sure you have at least one LLM provider key saved in **Settings** before de
 
   </Step>
 
-<Step title="Set resource limits">
-  Specify the vCPU count, RAM (MB), and requested disk size (GB). In self-hosted mode these values
-  are clamped to the operator-configured limits. In PaaS mode Nora uses the platform-wide deployment
-  defaults configured by the operator; plan tiers currently control deployment count rather than
-  per-agent resource sizes. Docker and Remote Docker enforce the CPU and memory settings, but
-  `disk_gb` is deployment metadata, not a Docker storage quota. Monitor the host filesystem, images,
-  volumes, writable layers, and logs, and verify the selected host has enough aggregate headroom
-  before deploying.
+<Step title="Choose the agent's size">
+  Specify the vCPU count, RAM (MB), and requested disk size (GB). If the operator set
+  [limits](/configuration/platform-modes#limits), a larger value is reduced to the limit. Docker and
+  Remote Docker enforce the CPU and memory settings, but `disk_gb` is deployment metadata, not a
+  Docker storage quota. Monitor the host filesystem, images, volumes, writable layers, and logs, and
+  verify the selected host has enough aggregate headroom before deploying.
 </Step>
 
   <Step title="Choose deploy-time skills">

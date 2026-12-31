@@ -260,10 +260,8 @@ const TRANSLATIONS = {
     Unlimited: "Ilimitado",
     "Admin override": "Anulacion de admin",
     "Admin default": "Valor predeterminado de admin",
-    "Default user cap": "Limite de usuario predeterminado",
     "Leave blank to restore the admin default of unlimited.":
       "Deja en blanco para restaurar el valor predeterminado de admin: ilimitado.",
-    "Leave blank to use the default cap.": "Deja en blanco para usar el limite predeterminado.",
     "Default cap:": "Limite predeterminado:",
     "Unlimited default": "Predeterminado ilimitado",
     "Use default": "Usar predeterminado",
@@ -272,13 +270,14 @@ const TRANSLATIONS = {
     Disabled: "Desactivado",
     unlimited: "ilimitado",
     "per agent": "por agente",
-    "Plan/default": "Plan/predeterminado",
-    "Plan default": "Predeterminado del plan",
     Enabled: "Activado",
     Count: "Cantidad",
     "Storage MB": "Almacenamiento MB",
     "Retention days": "Dias de retencion",
     "Save backups": "Guardar copias",
+    "Installation default": "Valor de la instalacion",
+    "No limit set": "Sin limite definido",
+    "Leave blank for no limit.": "Deja en blanco para no aplicar limite.",
   },
   fr: {
     Inactive: "Inactif",
@@ -515,10 +514,8 @@ const TRANSLATIONS = {
     Unlimited: "Illimite",
     "Admin override": "Remplacement admin",
     "Admin default": "Defaut admin",
-    "Default user cap": "Limite utilisateur par defaut",
     "Leave blank to restore the admin default of unlimited.":
       "Laissez vide pour restaurer le defaut admin : illimite.",
-    "Leave blank to use the default cap.": "Laissez vide pour utiliser la limite par defaut.",
     "Default cap:": "Limite par defaut :",
     "Unlimited default": "Defaut illimite",
     "Use default": "Utiliser le defaut",
@@ -527,13 +524,14 @@ const TRANSLATIONS = {
     Disabled: "Desactive",
     unlimited: "illimite",
     "per agent": "par agent",
-    "Plan/default": "Plan/defaut",
-    "Plan default": "Defaut du plan",
     Enabled: "Activé",
     Count: "Nombre",
     "Storage MB": "Stockage Mo",
     "Retention days": "Jours de retention",
     "Save backups": "Enregistrer les sauvegardes",
+    "Installation default": "Valeur de l'installation",
+    "No limit set": "Aucune limite definie",
+    "Leave blank for no limit.": "Laissez vide pour ne pas appliquer de limite.",
   },
   "zh-Hans": {
     Inactive: "未活动",
@@ -765,9 +763,7 @@ const TRANSLATIONS = {
     Unlimited: "无限制",
     "Admin override": "管理员覆盖",
     "Admin default": "管理员默认",
-    "Default user cap": "默认用户上限",
     "Leave blank to restore the admin default of unlimited.": "留空以恢复管理员默认值：无限制。",
-    "Leave blank to use the default cap.": "留空以使用默认上限。",
     "Default cap:": "默认上限：",
     "Unlimited default": "默认无限制",
     "Use default": "使用默认",
@@ -776,13 +772,14 @@ const TRANSLATIONS = {
     Disabled: "已禁用",
     unlimited: "无限制",
     "per agent": "每个代理",
-    "Plan/default": "套餐/默认",
-    "Plan default": "套餐默认",
     Enabled: "已启用",
     Count: "数量",
     "Storage MB": "存储 MB",
     "Retention days": "保留天数",
     "Save backups": "保存备份",
+    "Installation default": "安装默认值",
+    "No limit set": "未设置限制",
+    "Leave blank for no limit.": "留空表示无限制。",
   },
   "zh-Hant": {
     Inactive: "未啟用",
@@ -1014,9 +1011,7 @@ const TRANSLATIONS = {
     Unlimited: "無限制",
     "Admin override": "管理員覆寫",
     "Admin default": "管理員預設",
-    "Default user cap": "預設使用者上限",
     "Leave blank to restore the admin default of unlimited.": "留空以還原管理員預設值：無限制。",
-    "Leave blank to use the default cap.": "留空以使用預設上限。",
     "Default cap:": "預設上限：",
     "Unlimited default": "預設無限制",
     "Use default": "使用預設",
@@ -1025,13 +1020,14 @@ const TRANSLATIONS = {
     Disabled: "已停用",
     unlimited: "無限制",
     "per agent": "每個代理",
-    "Plan/default": "方案/預設",
-    "Plan default": "方案預設",
     Enabled: "已啟用",
     Count: "數量",
     "Storage MB": "儲存空間 MB",
     "Retention days": "保留天數",
     "Save backups": "儲存備份",
+    "Installation default": "安裝預設值",
+    "No limit set": "未設定限制",
+    "Leave blank for no limit.": "留空表示無限制。",
   },
 } satisfies Record<Exclude<Locale, "en">, Record<string, string>>;
 
@@ -1170,7 +1166,7 @@ export function localizePath(path: string, locale: Locale): string {
   ) {
     return path;
   }
-  if (path === "/login" || path.startsWith("/login?") || path.startsWith("/pricing")) {
+  if (path === "/login" || path.startsWith("/login?")) {
     return marketingPath(path, locale);
   }
   if (path.startsWith("/app")) return operatorPath(path, locale);

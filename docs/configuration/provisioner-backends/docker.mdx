@@ -22,16 +22,16 @@ Nora reserves each agent's published gateway port in PostgreSQL. Local deploymen
 
 ## Resource limits
 
-Self-hosted resource ceilings apply to Docker-backed deployments:
+Limits are optional. Set any of these to bound what a user can choose:
 
 ```bash theme={null}
-MAX_VCPU=16
-MAX_RAM_MB=32768
-MAX_DISK_GB=500
-MAX_AGENTS=50
+MAX_VCPU=4
+MAX_RAM_MB=8192
+MAX_DISK_GB=50
+MAX_AGENTS=10
 ```
 
-Each deploy request can choose resources within these limits unless platform defaults or billing mode lock them down.
+A larger request is reduced to the limit. A blank value means no limit. See [Limits](/configuration/platform-modes#limits).
 
 ## Verification
 

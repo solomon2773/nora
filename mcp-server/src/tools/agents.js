@@ -100,9 +100,7 @@ export function registerAgentTools(server, api, { allowDestructive = false } = {
           .int()
           .min(512)
           .optional()
-          .describe(
-            "RAM in MB (self-hosted minimum 512; ignored in PaaS mode where the operator sets resources)",
-          ),
+          .describe("RAM in MB (minimum 512; reduced to the operator's limit when one is set)"),
         disk_gb: z.number().int().min(1).optional().describe("Disk in GB"),
       },
       annotations: { destructiveHint: false, idempotentHint: false },

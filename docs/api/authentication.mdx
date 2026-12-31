@@ -13,8 +13,8 @@ Every protected Nora API endpoint requires an authenticated identity — either 
 <Note>
   Login and OAuth auth endpoints are rate-limited to **20 requests per 15-minute window** per IP.
   When enabled, public signup has stricter burst and daily rate limits, plus Turnstile or reCAPTCHA
-  verification when configured. Hosted PaaS mode requires one of those providers and fails closed
-  when neither is configured; self-hosted mode may explicitly use `none`.
+  verification when configured. Hosted mode requires one of those providers and fails closed when
+  neither is configured; self-hosted mode may explicitly use `none`.
 </Note>
 
 ## Bootstrap status
@@ -22,7 +22,7 @@ Every protected Nora API endpoint requires an authenticated identity — either 
 Check whether a self-hosted server still needs its first admin. This drives the "claim this server"
 first-run flow: until the first user registers (that first account becomes the platform admin),
 `needsFirstAdmin` is `true`; afterward it is `false`. It is also `false` whenever public signup is
-disabled. Hosted PaaS requires an explicit bootstrap administrator before startup and never reports
+disabled. Hosted mode requires an explicit bootstrap administrator before startup and never reports
 public first-admin claim. The response also contains runtime OAuth visibility, signup availability,
 normalized platform mode, and signup-challenge metadata so published frontend images can render the
 correct auth surface without build-time replacement. Verification secrets are never
@@ -38,7 +38,7 @@ Public — no authentication required.
 ### Response
 
 <ResponseField name="needsFirstAdmin" type="boolean">
-  `true` only while an empty self-hosted installation permits first-account admin claim. Hosted PaaS
+  `true` only while an empty self-hosted installation permits first-account admin claim. Hosted mode
   always reports `false`.
 </ResponseField>
 
@@ -87,7 +87,7 @@ curl http://localhost:8080/api/auth/bootstrap-status
 
 Create a new user account when the operator has enabled public registration. On an empty self-hosted installation, the **first** registered user
 becomes the platform admin (the first-admin claim flow — see [bootstrap status](#bootstrap-status)
-and the [security overview](/concepts/security)). Hosted PaaS must seed its administrator before
+and the [security overview](/concepts/security)). Hosted mode must seed its administrator before
 startup, so public signup there always creates a regular user. Operators can disable new password
 and OAuth registrations with `SIGNUP_ENABLED=false`; password login and sessions for existing users
 are unaffected.

@@ -17,15 +17,15 @@ Log collection is on by default after setup — there's nothing to configure bef
     [Monitoring](/guides/monitoring#activity-events).)
   </Step>
 
-  <Step title="Pick an agent and time range">
-    Keep the **Runtime** view, choose the agent, and choose a time range: **1h**, **6h**, **24h**,
-    or **7d**.
-  </Step>
+<Step title="Pick an agent and time range">
+  Keep the **Runtime** view, choose the agent, and choose a time range: **1h**, **6h**, **24h**, or
+  **7d**.
+</Step>
 
-  <Step title="Filter">
-    Search the message text, and narrow by stream or level (**Debug**, **Info**, **Warn**,
-    **Error**). Turn on **Live tail** to follow new lines as they arrive.
-  </Step>
+<Step title="Filter">
+  Search the message text, and narrow by stream or level (**Debug**, **Info**, **Warn**, **Error**).
+  Turn on **Live tail** to follow new lines as they arrive.
+</Step>
 
   <Step title="Export">
     Click **Export** to download the lines matching your current filters and time range as an
@@ -44,8 +44,9 @@ New lines show up in search right away. They're written to storage in batches ab
 
 <Tip>
   For a quick look at what an agent is printing right now, the **Logs** tab on the agent's own page
-  shows a live stream — see [Access chat, logs, and terminal](/guides/deploy-agent#access-chat-logs-and-terminal).
-  Use the **Logging** page when you need history, search, or export.
+  shows a live stream — see [Access chat, logs, and
+  terminal](/guides/deploy-agent#access-chat-logs-and-terminal). Use the **Logging** page when you
+  need history, search, or export.
 </Tip>
 
 ## What's supported
@@ -62,9 +63,9 @@ Container logs work on Docker, Kubernetes, and Remote Docker (an experimental de
 
 <Note>
   **Proxmox LXC logging is best effort**, like Proxmox support in general (see
-  [Proxmox](/configuration/provisioner-backends/proxmox)). Logs are collected, but after a
-  reconnect or worker restart some lines may be stored twice or missed, and each line is timestamped
-  when Nora receives it rather than when the agent wrote it.
+  [Proxmox](/configuration/provisioner-backends/proxmox)). Logs are collected, but after a reconnect
+  or worker restart some lines may be stored twice or missed, and each line is timestamped when Nora
+  receives it rather than when the agent wrote it.
 </Note>
 
 ## Delete logs
@@ -139,8 +140,8 @@ Collection is a platform-wide setting: it's on or off for every agent, and cover
 
 <Warning>
   `NORA_LOG_ENCRYPTION_KEY` must be set for logs to be saved. Setup and upgrades generate it for
-  you. **Keep a copy of it with your `.env` backup, off the server** — without it, stored logs
-  can't be decrypted, even if they're in S3, R2, or SSH storage.
+  you. **Keep a copy of it with your `.env` backup, off the server** — without it, stored logs can't
+  be decrypted, even if they're in S3, R2, or SSH storage.
 </Warning>
 
 ## Storage destinations
@@ -159,9 +160,9 @@ See the [environment variable reference](/configuration/environment-variables) f
 Logs are stored under a `logs/` folder, so you can safely point logs and backups at the same bucket or SSH path.
 
 <Note>
-  **`local` logs are not included in Nora backups.** If you lose the server, run
-  `docker compose down -v`, or restore a backup onto a new server, `local` logs are gone. Use `s3`,
-  `r2`, or `ssh` if logs need to survive losing the host.
+  **`local` logs are not included in Nora backups.** If you lose the server, run `docker compose
+  down -v`, or restore a backup onto a new server, `local` logs are gone. Use `s3`, `r2`, or `ssh`
+  if logs need to survive losing the host.
 </Note>
 
 <Note>
@@ -206,7 +207,7 @@ Logs and traces are deleted automatically once they're older than the retention 
 | `NORA_LOG_RETENTION_CEILING_DAYS`     | `30`    | `.env`, then restart `backend-api` and `worker-provisioner` |
 | Per-workspace log and trace retention | ceiling | The workspace's **Settings** page → **Log retention**       |
 
-A workspace can choose a **shorter** period than the platform ceiling, but never a longer one. In PaaS mode the ceiling comes from the subscription plan — see [Platform modes](/configuration/platform-modes).
+A workspace can choose a **shorter** period than the platform ceiling, but never a longer one.
 
 ![Workspace settings — Log retention, with the log and trace retention fields](/images/guides/logging/workspace-log-settings.png)
 
@@ -268,9 +269,7 @@ Select a trace to see its span waterfall, with log lines from the same agent and
     Put the new pair first, for example `k2:<new-hex>,k1:<old-hex>`.
   </Step>
 
-  <Step title="Restart services">
-    Restart `worker-provisioner` and `backend-api`.
-  </Step>
+<Step title="Restart services">Restart `worker-provisioner` and `backend-api`.</Step>
 
   <Step title="Remove the old key once its logs expire">
     When no logs encrypted with the old key remain (they've aged out under retention), remove the old pair.
@@ -297,32 +296,32 @@ Both accept the same filters as the dashboard (`streams`, `levels`, `q`). Export
     set and restart `worker-provisioner`.
   </Accordion>
 
-  <Accordion title="Collection stopped for every agent">
-    On `local` storage, the disk cap (`NORA_LOG_LOCAL_MAX_BYTES`) has been reached — the Log Storage
-    card in admin settings shows **Capacity halted**. Raise the cap or delete logs; collection
-    resumes on its own within about 30 seconds.
-  </Accordion>
+<Accordion title="Collection stopped for every agent">
+  On `local` storage, the disk cap (`NORA_LOG_LOCAL_MAX_BYTES`) has been reached — the Log Storage
+  card in admin settings shows **Capacity halted**. Raise the cap or delete logs; collection resumes
+  on its own within about 30 seconds.
+</Accordion>
 
-  <Accordion title="Search says recent lines are unavailable">
-    `worker-provisioner` couldn't be reached, so the last few minutes of not-yet-stored logs are
-    missing. Stored logs are still returned. Check that the worker is running.
-  </Accordion>
+<Accordion title="Search says recent lines are unavailable">
+  `worker-provisioner` couldn't be reached, so the last few minutes of not-yet-stored logs are
+  missing. Stored logs are still returned. Check that the worker is running.
+</Accordion>
 
-  <Accordion title="Gateway logs paused for an agent">
-    If the connection to an agent's gateway drops silently, Nora detects it and reconnects within
-    about a minute.
-  </Accordion>
+<Accordion title="Gateway logs paused for an agent">
+  If the connection to an agent's gateway drops silently, Nora detects it and reconnects within
+  about a minute.
+</Accordion>
 
-  <Accordion title="Traces view says tracing is not enabled">
-    Tracing is off for the installation, which is the default. A platform admin turns it on with
-    `NORA_TRACES_ENABLED=true` — but see the next entry first.
-  </Accordion>
+<Accordion title="Traces view says tracing is not enabled">
+  Tracing is off for the installation, which is the default. A platform admin turns it on with
+  `NORA_TRACES_ENABLED=true` — but see the next entry first.
+</Accordion>
 
-  <Accordion title="Traces view says tracing is unsupported">
-    Expected today: the OpenClaw version Nora deploys (2026.6.11) is older than the tracing plugin
-    requires (2026.9.3). There's no supported way to upgrade an agent's OpenClaw yet — don't run
-    `openclaw update` manually. Traces will work once Nora ships a supported version.
-  </Accordion>
+<Accordion title="Traces view says tracing is unsupported">
+  Expected today: the OpenClaw version Nora deploys (2026.6.11) is older than the tracing plugin
+  requires (2026.9.3). There's no supported way to upgrade an agent's OpenClaw yet — don't run
+  `openclaw update` manually. Traces will work once Nora ships a supported version.
+</Accordion>
 
   <Accordion title="Live log viewer and stored logs look slightly different">
     The live viewer on the agent page reads the container separately from the collector, so

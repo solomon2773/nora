@@ -19,8 +19,8 @@ licensed for editorial use. Questions: open an issue on
 > provider keys, configure a 69-entry credential/connectivity catalog, and watch everything live — chat, logs, metrics,
 > and a real terminal into each agent. It runs entirely self-hosted via a one-line installer
 > on Docker, scales to Kubernetes (k3s/AKS/GKE/EKS), and is fully open source under
-> Apache-2.0 — including commercial self-hosting and a built-in PaaS mode for operators
-> who want to host Nora for their own customers. Self-hosted Remote Docker BYOC placement and the OpenClaw-only NemoClaw
+> Apache-2.0 — including commercial self-hosting and a hosted mode for operators
+> who want to run Nora for their own customers. Self-hosted Remote Docker BYOC placement and the OpenClaw-only NemoClaw
 > sandbox profile are experimental. Proxmox unprivileged LXC placement is also experimental for OpenClaw and prepared Hermes
 > images, uses secure API TLS plus pinned SSH, and remains gated on real-hardware smoke before
 > production; NemoClaw on Proxmox is blocked.
@@ -39,8 +39,8 @@ licensed for editorial use. Questions: open an issue on
 > OpenClaw and prepared Hermes images, with secure API TLS, pinned SSH, and a required
 > real-hardware smoke gate before production; NemoClaw on Proxmox remains blocked. Nora is open
 > source under Apache-2.0, which means teams can
-> read the code before they adopt it, run it commercially on their own hardware, or operate it
-> in PaaS mode as the basis for their own product.
+> read the code before they adopt it, run it commercially on their own hardware, or run it
+> in hosted mode for their own customers.
 
 ## Facts
 

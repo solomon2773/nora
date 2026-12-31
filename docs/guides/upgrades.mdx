@@ -16,6 +16,28 @@ one-off container, and recreate only nginx after the main rebuild. This remount 
 because `nginx.public.conf` is replaced atomically and an already-running single-file bind mount
 otherwise remains attached to the previous inode.
 
+## Upgrade to 2.0.0
+
+2.0.0 removes billing and makes every limit optional. Check these before you upgrade:
+
+- **Cancel Stripe subscriptions yourself.** Nora no longer talks to Stripe, so Stripe keeps charging existing customers until you cancel their subscriptions in Stripe. If your database still has subscriptions that were not canceled, Nora logs a warning at startup. Nora keeps the old `subscriptions` table and does not delete anything from it.
+- **Remove the billing settings.** `BILLING_ENABLED`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_PRO`, and `STRIPE_PRICE_ENTERPRISE` are ignored. Delete the webhook endpoint in Stripe too. The [Stripe integration](/guides/integrations/stripe) for agents is separate and still works.
+- **Check your agent limit.** Users were limited to 3 agents unless an administrator changed it, and `MAX_AGENTS` only limited what an administrator could set. Now `MAX_AGENTS` is each user's limit, and blank means no limit. Setup wrote `MAX_AGENTS=50` in many `.env` files, so set `MAX_AGENTS=3` to keep the old behavior. Limits set for one user still apply.
+- **Set size limits if strangers can sign up.** In hosted mode (`PLATFORM_MODE=paas`), users now choose their agent's size. Before, every agent got the platform default. Set `MAX_VCPU`, `MAX_RAM_MB`, and `MAX_DISK_GB` to bound that choice. Blank values used to mean 16 vCPU, 32768 MB, and 500 GB, and now mean no limit.
+- **Check backup limits.** Blank `NORA_BACKUP_LIMIT_PER_AGENT` and `NORA_BACKUP_STORAGE_MB` used to mean 10 backups and 51200 MB, and now mean no limit. Limits per plan are gone. Set these if you relied on them.
+- **Check log retention in hosted mode.** The limit no longer depends on a plan. It is `NORA_LOG_RETENTION_CEILING_DAYS`, 30 days by default, so logs older than that are deleted after the upgrade. Set it to `90` first if you kept logs that long.
+- **Fix invalid numbers.** A limit that is not a whole number now stops startup instead of being guessed.
+
+If you call the API, these changed:
+
+| Before                                                                   | Now                                               |
+| ------------------------------------------------------------------------ | ------------------------------------------------- |
+| `GET /billing/subscription`                                              | `GET /limits`                                     |
+| `POST /billing/checkout`, `POST /billing/portal`, and the Stripe webhook | Removed                                           |
+| `402` when a limit is reached                                            | `403` with a `code` such as `agent_limit_reached` |
+| `selfhosted` and `billingEnabled` in `GET /config/platform`              | `limits`, in both modes                           |
+| `GET` and `PUT /admin/settings/backup-plan-limits`                       | Removed                                           |
+
 ## Manual upgrade
 
 Run the manual upgrade from the Nora repo root on the host:

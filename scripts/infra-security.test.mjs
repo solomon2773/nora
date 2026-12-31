@@ -1408,8 +1408,8 @@ test("bootstrap admin validation is aligned across setup and backend startup", (
   assert.match(server, /await seedBootstrapAdminAccount\(\);\s*\n\s*const server = app\.listen/);
   assert.match(authRoutes, /if \(!allowsFirstAdminSignupClaim\(\)\)/);
   assert.match(authRoutes, /PAAS_BOOTSTRAP_ADMIN_REQUIRED/);
-  assert.match(bashSetup, /Bootstrap Admin Account \(Required for PaaS\)/);
-  assert.match(powershellSetup, /Bootstrap Admin Account \(Required for PaaS\)/);
+  assert.match(bashSetup, /Bootstrap Admin Account \(Required for hosted mode\)/);
+  assert.match(powershellSetup, /Bootstrap Admin Account \(Required for hosted mode\)/);
 
   runChecked("bash", [
     "-c",

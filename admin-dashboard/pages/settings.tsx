@@ -480,7 +480,7 @@ export default function AdminSettingsPage() {
   }
 
   const modeLabel =
-    platformConfig?.mode === "paas" ? "PaaS plan defaults" : "Self-hosted deploy defaults";
+    platformConfig?.mode === "paas" ? "Hosted deploy defaults" : "Self-hosted deploy defaults";
   const release = upgradeStatus?.release || platformConfig?.release || null;
   const autoUpgrade = upgradeStatus?.autoUpgrade || release?.autoUpgrade || null;
   const upgradeJob = upgradeStatus?.job || null;
@@ -1436,8 +1436,7 @@ export default function AdminSettingsPage() {
                   </h2>
                   <p className="mt-2 text-sm font-medium text-slate-500">
                     These values are applied when a new deployment does not override its own
-                    resource request. PaaS plans also use these values as the per-agent resource
-                    bundle.
+                    resource request.
                   </p>
                 </div>
 
@@ -1537,7 +1536,7 @@ export default function AdminSettingsPage() {
                         Platform mode
                       </p>
                       <p className="mt-2 text-lg font-black text-slate-950">
-                        {platformConfig?.mode === "paas" ? "PaaS" : "Self-hosted"}
+                        {platformConfig?.mode === "paas" ? "Hosted" : "Self-hosted"}
                       </p>
                     </div>
                   </div>
@@ -1550,8 +1549,8 @@ export default function AdminSettingsPage() {
                   <div className="mt-4 space-y-4 text-sm font-medium leading-relaxed text-slate-500">
                     <p>Blank deploys in the operator dashboard initialize from these values.</p>
                     <p>
-                      Explicit per-agent resource requests in self-hosted mode can still override
-                      them, subject to platform limits.
+                      A size chosen at deploy still overrides them, within any limit set for this
+                      installation.
                     </p>
                     <p>
                       Admin changes do not rewrite existing agents, redeploys, or Agent Hub listing

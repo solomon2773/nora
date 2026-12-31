@@ -173,6 +173,34 @@ const TRANSLATIONS = {
     Daily: "Diario",
     Weekly: "Semanal",
     Monthly: "Mensual",
+    "Usage & Limits": "Uso y limites",
+    "Your administrator can limit how many agents and backups you have, and how large each agent can be.":
+      "Tu administrador puede limitar cuantos agentes y copias de seguridad tienes, y el tamano de cada agente.",
+    "Agents in use": "Agentes en uso",
+    "Largest size per agent": "Tamano maximo por agente",
+    Memory: "Memoria",
+    Disk: "Disco",
+    Unlimited: "Ilimitado",
+    "Backups per agent": "Copias por agente",
+    "Backup storage": "Almacenamiento de copias",
+    "Kept for": "Se conservan",
+    day: "dia",
+    days: "dias",
+    "Until deleted": "Hasta que se eliminen",
+    "Managed backups": "Copias de seguridad gestionadas",
+    "Managed backups are turned off for your account. Contact your administrator.":
+      "Las copias de seguridad gestionadas estan desactivadas en tu cuenta. Contacta con tu administrador.",
+    "Your limits could not be loaded.": "No se pudieron cargar tus limites.",
+    "Set by your administrator": "Definido por tu administrador",
+    "Administrators have no limit by default":
+      "Los administradores no tienen limite de forma predeterminada",
+    "Default for this Nora installation": "Valor predeterminado de esta instalacion de Nora",
+    "No limit is set": "No hay limite definido",
+    "There is no limit on how many agents you can deploy.":
+      "No hay limite de agentes que puedas desplegar.",
+    "Contact your administrator to increase the limit.":
+      "Contacta con tu administrador para aumentar el limite.",
+    "Your agent limit is being loaded.": "Cargando tu limite de agentes.",
   },
   fr: {
     Nora: "Nora",
@@ -325,6 +353,33 @@ const TRANSLATIONS = {
     Daily: "Quotidien",
     Weekly: "Hebdomadaire",
     Monthly: "Mensuel",
+    "Usage & Limits": "Utilisation et limites",
+    "Your administrator can limit how many agents and backups you have, and how large each agent can be.":
+      "Votre administrateur peut limiter le nombre d'agents et de sauvegardes, ainsi que la taille de chaque agent.",
+    "Agents in use": "Agents utilises",
+    "Largest size per agent": "Taille maximale par agent",
+    Memory: "Memoire",
+    Disk: "Disque",
+    Unlimited: "Illimite",
+    "Backups per agent": "Sauvegardes par agent",
+    "Backup storage": "Stockage des sauvegardes",
+    "Kept for": "Conservation",
+    day: "jour",
+    days: "jours",
+    "Until deleted": "Jusqu'a suppression",
+    "Managed backups": "Sauvegardes gerees",
+    "Managed backups are turned off for your account. Contact your administrator.":
+      "Les sauvegardes gerees sont desactivees pour votre compte. Contactez votre administrateur.",
+    "Your limits could not be loaded.": "Impossible de charger vos limites.",
+    "Set by your administrator": "Definie par votre administrateur",
+    "Administrators have no limit by default": "Les administrateurs n'ont pas de limite par defaut",
+    "Default for this Nora installation": "Valeur par defaut de cette installation Nora",
+    "No limit is set": "Aucune limite definie",
+    "There is no limit on how many agents you can deploy.":
+      "Il n'y a pas de limite au nombre d'agents que vous pouvez deployer.",
+    "Contact your administrator to increase the limit.":
+      "Contactez votre administrateur pour augmenter la limite.",
+    "Your agent limit is being loaded.": "Chargement de votre limite d'agents.",
   },
   "zh-Hans": {
     Nora: "Nora",
@@ -471,6 +526,31 @@ const TRANSLATIONS = {
     Daily: "每日",
     Weekly: "每周",
     Monthly: "每月",
+    "Usage & Limits": "用量与限制",
+    "Your administrator can limit how many agents and backups you have, and how large each agent can be.":
+      "管理员可以限制您的智能体和备份数量，以及每个智能体的大小。",
+    "Agents in use": "使用中的智能体",
+    "Largest size per agent": "每个智能体的最大规格",
+    Memory: "内存",
+    Disk: "磁盘",
+    Unlimited: "无限制",
+    "Backups per agent": "每个智能体的备份数",
+    "Backup storage": "备份存储",
+    "Kept for": "保留时间",
+    day: "天",
+    days: "天",
+    "Until deleted": "直到删除",
+    "Managed backups": "托管备份",
+    "Managed backups are turned off for your account. Contact your administrator.":
+      "您的账户已关闭托管备份。请联系管理员。",
+    "Your limits could not be loaded.": "无法加载您的限制。",
+    "Set by your administrator": "由管理员设置",
+    "Administrators have no limit by default": "管理员默认没有限制",
+    "Default for this Nora installation": "此 Nora 安装的默认值",
+    "No limit is set": "未设置限制",
+    "There is no limit on how many agents you can deploy.": "您可以部署的智能体数量没有限制。",
+    "Contact your administrator to increase the limit.": "请联系管理员提高限制。",
+    "Your agent limit is being loaded.": "正在加载您的智能体限制。",
   },
   "zh-Hant": {
     Nora: "Nora",
@@ -617,6 +697,31 @@ const TRANSLATIONS = {
     Daily: "每日",
     Weekly: "每週",
     Monthly: "每月",
+    "Usage & Limits": "用量與限制",
+    "Your administrator can limit how many agents and backups you have, and how large each agent can be.":
+      "管理員可以限制您的代理程式和備份數量，以及每個代理程式的大小。",
+    "Agents in use": "使用中的代理程式",
+    "Largest size per agent": "每個代理程式的最大規格",
+    Memory: "記憶體",
+    Disk: "磁碟",
+    Unlimited: "無限制",
+    "Backups per agent": "每個代理程式的備份數",
+    "Backup storage": "備份儲存空間",
+    "Kept for": "保留時間",
+    day: "天",
+    days: "天",
+    "Until deleted": "直到刪除",
+    "Managed backups": "受管備份",
+    "Managed backups are turned off for your account. Contact your administrator.":
+      "您的帳戶已關閉受管備份。請聯絡管理員。",
+    "Your limits could not be loaded.": "無法載入您的限制。",
+    "Set by your administrator": "由管理員設定",
+    "Administrators have no limit by default": "管理員預設沒有限制",
+    "Default for this Nora installation": "此 Nora 安裝的預設值",
+    "No limit is set": "未設定限制",
+    "There is no limit on how many agents you can deploy.": "您可以部署的代理程式數量沒有限制。",
+    "Contact your administrator to increase the limit.": "請聯絡管理員提高限制。",
+    "Your agent limit is being loaded.": "正在載入您的代理程式限制。",
   },
 } satisfies Record<Exclude<Locale, "en">, Record<string, string>>;
 
@@ -738,7 +843,7 @@ export function localizePath(path: string, locale: Locale): string {
   ) {
     return path;
   }
-  if (path === "/login" || path.startsWith("/login?") || path.startsWith("/pricing")) {
+  if (path === "/login" || path.startsWith("/login?")) {
     return marketingPath(path, locale);
   }
 

@@ -17,7 +17,7 @@ const mockGetListing = jest.fn();
 const mockGetAgentHubSettings = jest.fn();
 const mockLogEvent = jest.fn();
 const mockAddDeploymentJob = jest.fn();
-const mockEnforceLimits = jest.fn();
+const mockEnforceAgentLimit = jest.fn();
 const mockFetchListing = jest.fn();
 const mockRecordInstall = jest.fn();
 const mockSelectNode = jest.fn();
@@ -53,10 +53,10 @@ jest.mock("../hermesTemplateExport", () => ({
 jest.mock("../redisQueue", () => ({
   addDeploymentJob: (...args) => mockAddDeploymentJob(...args),
 }));
-jest.mock("../billing", () => ({
-  IS_PAAS: false,
-  SELFHOSTED_LIMITS: { max_vcpu: 8, max_ram_mb: 16384, max_disk_gb: 200 },
-  enforceLimits: (...args) => mockEnforceLimits(...args),
+jest.mock("../limits", () => ({
+  ...jest.requireActual("../limits"),
+  PLATFORM_LIMITS: { max_vcpu: 8, max_ram_mb: 16384, max_disk_gb: 200, max_agents: null },
+  enforceAgentLimit: (...args) => mockEnforceAgentLimit(...args),
 }));
 jest.mock("../agentHubStore", () => ({
   LISTING_SOURCE_PLATFORM: "platform",
@@ -93,6 +93,7 @@ jest.mock("../agentHubRemote", () => ({
   submitListing: jest.fn(),
 }));
 jest.mock("../platformSettings", () => ({
+  clampDeploymentDefaults: jest.requireActual("../platformSettings").clampDeploymentDefaults,
   getAgentHubSettings: (...args) => mockGetAgentHubSettings(...args),
   getAgentHubSourceApiKey: jest.fn(),
 }));
@@ -276,7 +277,7 @@ beforeEach(() => {
     central_share_status: "not_shared",
   });
   mockLogEvent.mockResolvedValue(undefined);
-  mockEnforceLimits.mockResolvedValue({ allowed: true, subscription: { plan: "selfhosted" } });
+  mockEnforceAgentLimit.mockResolvedValue({ allowed: true, limits: {} });
   mockAddDeploymentJob.mockResolvedValue(undefined);
   mockRecordInstall.mockResolvedValue(undefined);
   mockSelectNode.mockResolvedValue(null);

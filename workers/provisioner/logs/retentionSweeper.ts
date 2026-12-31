@@ -85,30 +85,7 @@ async function resolveRetentionDaysForColumn(workspaceId, column, deps = {}) {
   const getLogRetentionCeilingDays =
     deps.getLogRetentionCeilingDays || platformSettings.getLogRetentionCeilingDays;
 
-  // Resolve the plan for the ceiling. Self-hosted mode ignores the plan
-  // entirely (see getLogRetentionCeilingDays's own selfhosted short-circuit);
-  // PaaS mode looks up the workspace owner's billing plan, best-effort — a
-  // failure here (e.g. billing.ts unavailable) falls back to the "free" tier
-  // ceiling rather than granting an unbounded one.
-  let plan = "free";
-  if ((process.env.PLATFORM_MODE || "selfhosted").toLowerCase() === "paas" && workspaceId) {
-    try {
-      const ownerResult = await db.query(`SELECT user_id FROM workspaces WHERE id = $1`, [
-        workspaceId,
-      ]);
-      const ownerId = ownerResult.rows[0]?.user_id;
-      if (ownerId) {
-        const billing = deps.billing || require("../../../backend-api/billing.ts");
-        const subscription = await billing.getSubscription(ownerId);
-        plan = subscription?.plan || "free";
-      }
-    } catch {
-      // Best-effort — fall back to the free-tier ceiling below.
-      plan = "free";
-    }
-  }
-
-  const ceilingDays = await getLogRetentionCeilingDays(plan);
+  const ceilingDays = await getLogRetentionCeilingDays();
 
   let workspaceValue = null;
   if (workspaceId) {
@@ -138,11 +115,7 @@ async function resolveRetentionDaysForColumn(workspaceId, column, deps = {}) {
  * for it to resolve, by design) and the
  * snapshotted value is used directly, still clamped to the CURRENT platform
  * ceiling exactly like the live path (an operator lowering the ceiling after
- * the snapshot was taken must still bind kept logs). The ceiling is resolved
- * under the "free" plan for this path since a deleted owner has no billing
- * context left to look up — the same conservative fallback
- * `resolveRetentionDaysForColumn` already uses when the PaaS billing lookup
- * itself fails.
+ * the snapshot was taken must still bind kept logs).
  *
  * Workspaces with no `workspace_log_settings` row — including the
  * null-workspace case for agents that belong to no workspace — fall back to
@@ -158,7 +131,7 @@ async function resolveLogRetention(workspaceId, deps = {}, snapshottedRetentionD
     const platformSettings = lazyPlatformSettings(deps);
     const getLogRetentionCeilingDays =
       deps.getLogRetentionCeilingDays || platformSettings.getLogRetentionCeilingDays;
-    const ceilingDays = await getLogRetentionCeilingDays("free");
+    const ceilingDays = await getLogRetentionCeilingDays();
     return Math.min(Number(snapshottedRetentionDays), ceilingDays);
   }
   return resolveRetentionDaysForColumn(workspaceId, "runtime_retention_days", deps);

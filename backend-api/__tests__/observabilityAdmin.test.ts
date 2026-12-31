@@ -62,12 +62,6 @@ jest.mock("../monitoring", () => ({
   getMetrics: jest.fn().mockResolvedValue({}),
   getRecentEvents: jest.fn().mockResolvedValue([]),
 }));
-jest.mock("../billing", () => ({
-  BILLING_ENABLED: false,
-  PLATFORM_MODE: "selfhosted",
-  enforceLimits: jest.fn().mockResolvedValue({ allowed: true }),
-  getSubscription: jest.fn().mockResolvedValue({ plan: "selfhosted" }),
-}));
 jest.mock("../../workers/provisioner/logs/retentionSweeper.ts", () => ({
   deleteLogsByAgentAndRange: mockDeleteLogsByAgentAndRange,
   getCapacityStatus: mockGetCapacityStatus,

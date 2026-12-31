@@ -212,36 +212,21 @@ jest.mock("../monitoring", () => ({
   exportEvents: jest.fn().mockResolvedValue([]),
   getRecentEvents: jest.fn().mockResolvedValue([]),
 }));
-jest.mock("../billing", () => ({
-  BILLING_ENABLED: false,
-  PLATFORM_MODE: "selfhosted",
-  IS_PAAS: false,
-  SELFHOSTED_LIMITS: {
+jest.mock("../limits", () => {
+  const actual = jest.requireActual("../limits");
+  const platformLimits = {
+    ...actual.PLATFORM_LIMITS,
     max_vcpu: 16,
     max_ram_mb: 32768,
     max_disk_gb: 500,
-    max_agents: 50,
-  },
-  enforceLimits: jest.fn().mockResolvedValue({
-    allowed: true,
-    subscription: { plan: "selfhosted", vcpu: 2, ram_mb: 2048, disk_gb: 20 },
-  }),
-  getSubscription: jest.fn().mockResolvedValue({
-    plan: "selfhosted",
-    status: "active",
-    agent_limit: 3,
-    agent_limit_override: null,
-    base_agent_limit: 3,
-    agent_limit_source: "default",
-    is_unlimited: false,
-  }),
-  normalizeAgentLimitOverride: jest.fn((value) =>
-    Number.isInteger(value) && value >= 0 ? value : null,
-  ),
-  createCheckoutSession: jest.fn(),
-  createPortalSession: jest.fn(),
-  handleWebhookEvent: jest.fn(),
-}));
+    max_agents: 3,
+  };
+  return {
+    ...actual,
+    PLATFORM_LIMITS: platformLimits,
+    buildUserLimits: (user) => actual.buildUserLimits(user, platformLimits),
+  };
+});
 jest.mock("../llmProviders", () => ({
   getAvailableProviders: jest.fn().mockReturnValue([]),
   listProviders: jest.fn().mockResolvedValue([]),
@@ -1520,18 +1505,6 @@ describe("admin routes", () => {
   });
 
   it("returns enriched admin users with agent counts", async () => {
-    const billingModule = require("../billing");
-
-    billingModule.getSubscription.mockResolvedValueOnce({
-      plan: "selfhosted",
-      status: "active",
-      agent_limit: null,
-      agent_limit_override: null,
-      base_agent_limit: null,
-      agent_limit_source: "admin_default_unlimited",
-      is_unlimited: true,
-    });
-
     mockDb.query.mockResolvedValueOnce({
       rows: [
         {
@@ -1560,28 +1533,7 @@ describe("admin routes", () => {
   });
 
   it("updates a user agent cap override and returns enriched user data", async () => {
-    const billingModule = require("../billing");
     const monitoringModule = require("../monitoring");
-
-    billingModule.getSubscription
-      .mockResolvedValueOnce({
-        plan: "selfhosted",
-        status: "active",
-        agent_limit: 3,
-        agent_limit_override: null,
-        base_agent_limit: 3,
-        agent_limit_source: "default",
-        is_unlimited: false,
-      })
-      .mockResolvedValueOnce({
-        plan: "selfhosted",
-        status: "active",
-        agent_limit: 6,
-        agent_limit_override: 6,
-        base_agent_limit: 3,
-        agent_limit_source: "admin_override",
-        is_unlimited: false,
-      });
 
     mockDb.query
       .mockResolvedValueOnce({
@@ -1606,8 +1558,6 @@ describe("admin routes", () => {
             created_at: "2026-04-08T00:00:00.000Z",
             agent_limit_override: 6,
             agentCount: 2,
-            subscriptionPlan: null,
-            subscriptionStatus: null,
           },
         ],
       });
@@ -1644,28 +1594,7 @@ describe("admin routes", () => {
   });
 
   it("clears a user agent cap override", async () => {
-    const billingModule = require("../billing");
     const monitoringModule = require("../monitoring");
-
-    billingModule.getSubscription
-      .mockResolvedValueOnce({
-        plan: "selfhosted",
-        status: "active",
-        agent_limit: 7,
-        agent_limit_override: 7,
-        base_agent_limit: 3,
-        agent_limit_source: "admin_override",
-        is_unlimited: false,
-      })
-      .mockResolvedValueOnce({
-        plan: "selfhosted",
-        status: "active",
-        agent_limit: 3,
-        agent_limit_override: null,
-        base_agent_limit: 3,
-        agent_limit_source: "default",
-        is_unlimited: false,
-      });
 
     mockDb.query
       .mockResolvedValueOnce({
@@ -1690,8 +1619,6 @@ describe("admin routes", () => {
             created_at: "2026-04-08T00:00:00.000Z",
             agent_limit_override: null,
             agentCount: 4,
-            subscriptionPlan: null,
-            subscriptionStatus: null,
           },
         ],
       });
@@ -1706,7 +1633,7 @@ describe("admin routes", () => {
       expect.objectContaining({
         agent_limit: 3,
         agent_limit_override: null,
-        agent_limit_source: "default",
+        agent_limit_source: "platform_setting",
       }),
     );
     expect(monitoringModule.logEvent).toHaveBeenCalledWith(

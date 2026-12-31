@@ -101,9 +101,8 @@ export default function Privacy() {
               <p>
                 The hosted deployment may rely on third parties you choose to connect or that are
                 required to operate it — for example OAuth providers (Google, GitHub) if you sign in
-                with them, your configured LLM and integration providers, and a payment processor
-                (Stripe) if you use PaaS billing. Data shared with these services is governed by
-                their own privacy policies.
+                with them, and your configured LLM and integration providers. Data shared with these
+                services is governed by their own privacy policies.
               </p>
             </Section>
 

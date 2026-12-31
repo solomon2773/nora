@@ -10,6 +10,10 @@ const nextConfig: NextConfig = {
     defaultLocale: "en",
     localeDetection: false,
   },
+  // Older setup scripts and docs link here. Next.js applies this to every locale.
+  async redirects() {
+    return [{ source: "/pricing", destination: "/", permanent: true }];
+  },
   turbopack: {
     root: path.resolve(process.cwd(), ".."),
   },

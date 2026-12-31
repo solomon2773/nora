@@ -6,7 +6,9 @@ const rateLimit = require("express-rate-limit");
 const crypto = require("crypto");
 
 const db = require("./db");
-const billing = require("./billing");
+const { PLATFORM_LIMITS } = require("./limits");
+const { getPlatformMode } = require("./platformMode");
+const { warnAboutRemovedBilling } = require("./removedBillingNotice");
 const channels = require("./channels");
 const agentHubStore = require("./agentHubStore");
 const integrations = require("./integrations");
@@ -680,7 +682,7 @@ app.use(globalLimiter);
 // on top of the global limit. The global limiter is generous so that chatty
 // read traffic doesn't get throttled; the mutation limiter is where the real
 // abuse protection lives — a leaked JWT cannot be used to spam destructive
-// calls (delete/restart/stop, admin writes, billing changes, channel mutations)
+// calls (delete/restart/stop, admin writes, channel mutations)
 // at more than 60 per minute from a single IP. Safe methods are skipped so
 // normal browsing is unaffected.
 const mutationLimiter = rateLimit({
@@ -697,28 +699,9 @@ const mutationLimiter = rateLimit({
 });
 app.use(mutationLimiter);
 
-// Stripe webhook needs raw body — must come before express.json()
-if (billing.BILLING_ENABLED) {
-  app.post("/stripe/webhook", express.raw({ type: "application/json" }), async (req, res) => {
-    const sig = req.headers["stripe-signature"];
-    const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-    if (!webhookSecret) return res.status(500).json({ error: "Webhook secret not configured" });
-    try {
-      const stripe = require("stripe")(process.env.STRIPE_SECRET_KEY);
-      const event = stripe.webhooks.constructEvent(req.body, sig, webhookSecret);
-      await billing.handleWebhookEvent(event);
-      res.json({ received: true });
-    } catch (e) {
-      console.error("Webhook error:", e.message);
-      res.status(400).json({ error: e.message });
-    }
-  });
-}
-
 // OTLP trace ingest (logging control plane) needs the raw request
 // body — real OTLP/HTTP exporters push `application/x-protobuf` — so it is
-// mounted here, before the global express.json() body parser, exactly like
-// the Stripe webhook above. It authenticates itself per-request via
+// mounted here, before the global express.json() body parser. It authenticates itself per-request via
 // x-nora-ingest-key rather than JWT/session auth, so it does not need
 // authenticateToken or the workspace-membership middleware other routes use.
 app.use("/otlp", require("./routes/otlp"));
@@ -796,9 +779,13 @@ app.get("/config/platform", async (_req, res) => {
       buildReleaseInfo(),
     ]);
     res.json({
-      mode: billing.PLATFORM_MODE,
-      selfhosted: billing.PLATFORM_MODE !== "paas" ? billing.SELFHOSTED_LIMITS : null,
-      billingEnabled: billing.BILLING_ENABLED,
+      mode: getPlatformMode(),
+      limits: {
+        max_vcpu: PLATFORM_LIMITS.max_vcpu,
+        max_ram_mb: PLATFORM_LIMITS.max_ram_mb,
+        max_disk_gb: PLATFORM_LIMITS.max_disk_gb,
+        max_agents: PLATFORM_LIMITS.max_agents,
+      },
       enabledBackends: getEnabledBackends(),
       defaultBackend: getDefaultBackend(),
       enabledDeployTargets: enabledDeployTargetsFromExecutionTargets(executionTargets),
@@ -1325,7 +1312,7 @@ app.use("/hermes-skills", require("./routes/hermesSkills"));
 app.use("/agent-hub", require("./routes/agentHub"));
 app.use("/workspaces", require("./routes/workspaces"));
 app.use("/remote-hosts", require("./routes/remoteHosts"));
-app.use("/billing", require("./routes/billing"));
+app.use("/limits", require("./routes/limits"));
 // Fleet routes mount before /admin so the explicit prefix wins; both still go
 // through requireAdmin (the fleet router applies it itself, and /admin's own
 // guard is redundant but harmless). Same pattern for the platform-admin RBAC
@@ -1834,8 +1821,7 @@ async function migrateDB(database = db, env = process.env) {
     `DO $$ BEGIN ALTER TABLE platform_settings ADD COLUMN backup_installation_schedule_frequency TEXT NOT NULL DEFAULT 'daily'; EXCEPTION WHEN duplicate_column THEN NULL; END $$`,
     `DO $$ BEGIN ALTER TABLE platform_settings ADD COLUMN backup_installation_schedule_hour_utc INTEGER NOT NULL DEFAULT 2; EXCEPTION WHEN duplicate_column THEN NULL; END $$`,
     `DO $$ BEGIN ALTER TABLE platform_settings ADD COLUMN backup_installation_schedule_day_of_week INTEGER NOT NULL DEFAULT 0; EXCEPTION WHEN duplicate_column THEN NULL; END $$`,
-    // Per-tier defaults live in platformSettings.ts and are applied per-key
-    // by normalizeBackupPlanLimits on read; the column default is empty.
+    // Unused since 2.0.0; released migrations keep their position and checksum.
     `DO $$ BEGIN ALTER TABLE platform_settings ADD COLUMN backup_plan_limits JSONB NOT NULL DEFAULT '{}'::jsonb; EXCEPTION WHEN duplicate_column THEN NULL; END $$`,
     `CREATE TABLE IF NOT EXISTS snapshots (
        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -2652,7 +2638,7 @@ async function migrateDB(database = db, env = process.env) {
      )`,
     `CREATE INDEX IF NOT EXISTS idx_storage_migration_jobs_status
        ON storage_migration_jobs(status)`,
-    // Per-plan log retention ceilings, mirroring backup_plan_limits.
+    // Unused since 2.0.0; released migrations keep their position and checksum.
     `ALTER TABLE platform_settings
        ADD COLUMN IF NOT EXISTS log_retention_plan_limits JSONB NOT NULL DEFAULT '{}'::jsonb`,
     // Platform-wide log segment storage destination, changeable
@@ -2883,6 +2869,7 @@ if (require.main === module) {
     // a transaction, advisory lock, append-only ledger, and checksums; Nora
     // must never serve traffic against a partially migrated database.
     await migrateDB();
+    await warnAboutRemovedBilling(db);
     // Bootstrap credentials are an activation and security gate. Validate and
     // seed them before binding the HTTP listener so a copied placeholder or a
     // password rejected by policy cannot silently leave first-run signup open.

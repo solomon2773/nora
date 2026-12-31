@@ -1,7 +1,7 @@
 // @ts-nocheck
 const express = require("express");
 const db = require("../db");
-const billing = require("../billing");
+const { MAX_STORED_INTEGER, PLATFORM_LIMITS, buildUserLimits } = require("../limits");
 const monitoring = require("../monitoring");
 const agentHubStore = require("../agentHubStore");
 const { scanTemplatePayloadForSecrets } = require("../agentHubSafety");
@@ -57,14 +57,12 @@ const {
 const {
   getDeploymentDefaults,
   getAgentHubSettings,
-  getBackupPlanLimits,
   getBackupSettings,
   getSmtpSettings,
   getSystemBanner,
   getLanguageSettings,
   parseRequiredDeploymentDefaults,
   updateAgentHubSettings,
-  updateBackupPlanLimits,
   updateBackupSettings,
   updateDeploymentDefaults,
   updateLanguageSettings,
@@ -649,31 +647,14 @@ async function ensureOwnedRemoteHostsAreUnused(userId) {
   throw error;
 }
 
-function buildSubscriptionLookup(row = {}) {
-  if (!row?.subscriptionPlan) return null;
-  return {
-    plan: row.subscriptionPlan,
-    status: row.subscriptionStatus,
-  };
-}
-
 /**
- * Enrich an admin user row with effective agent and backup entitlements.
+ * Enrich an admin user row with the user's effective agent and backup limits.
  *
- * @param {Object} row - User, usage, override, and subscription fields.
- * @param {Object} [options={}] - Optional preloaded platform and subscription data.
- * @returns {Promise<Object>} Admin-facing user and effective entitlement payload.
+ * @param {Object} row - User, usage, and per-user limit fields.
+ * @returns {Object} Admin-facing user and effective limits.
  */
-async function buildAdminUserResponse(
-  row,
-  { deploymentDefaults = null, backupPlanLimits = null, subscriptionRow } = {},
-) {
-  const subscription = await billing.getSubscription(row.id, {
-    userRow: row,
-    subscriptionRow,
-    ...(backupPlanLimits ? { backupPlanLimits } : {}),
-    ...(deploymentDefaults ? { deploymentDefaults } : {}),
-  });
+function buildAdminUserResponse(row) {
+  const limits = buildUserLimits(row);
 
   return {
     id: row.id,
@@ -682,26 +663,24 @@ async function buildAdminUserResponse(
     role: row.role,
     created_at: row.created_at,
     agentCount: Number.parseInt(row.agentCount, 10) || 0,
-    plan: subscription.plan,
-    subscriptionStatus: subscription.status,
-    agent_limit: subscription.agent_limit,
-    agent_limit_override: subscription.agent_limit_override,
-    base_agent_limit: subscription.base_agent_limit,
-    agent_limit_source: subscription.agent_limit_source,
-    is_unlimited: subscription.is_unlimited,
-    managed_backups_enabled: subscription.managed_backups_enabled,
-    managed_backups_enabled_override: subscription.managed_backups_enabled_override,
-    managed_backups_source: subscription.managed_backups_source,
-    backup_limit_per_agent: subscription.backup_limit_per_agent,
-    backup_limit_per_agent_override: subscription.backup_limit_per_agent_override,
-    backup_limit_source: subscription.backup_limit_source,
-    backup_storage_mb: subscription.backup_storage_mb,
-    backup_storage_mb_override: subscription.backup_storage_mb_override,
-    backup_storage_source: subscription.backup_storage_source,
-    backup_retention_days: subscription.backup_retention_days,
-    backup_retention_days_override: subscription.backup_retention_days_override,
-    backup_retention_source: subscription.backup_retention_source,
-    backup_is_unlimited: subscription.backup_is_unlimited,
+    agent_limit: limits.agent_limit,
+    agent_limit_override: limits.agent_limit_override,
+    base_agent_limit: limits.base_agent_limit,
+    agent_limit_source: limits.agent_limit_source,
+    is_unlimited: limits.is_unlimited,
+    managed_backups_enabled: limits.managed_backups_enabled,
+    managed_backups_enabled_override: limits.managed_backups_enabled_override,
+    managed_backups_source: limits.managed_backups_source,
+    backup_limit_per_agent: limits.backup_limit_per_agent,
+    backup_limit_per_agent_override: limits.backup_limit_per_agent_override,
+    backup_limit_source: limits.backup_limit_source,
+    backup_storage_mb: limits.backup_storage_mb,
+    backup_storage_mb_override: limits.backup_storage_mb_override,
+    backup_storage_source: limits.backup_storage_source,
+    backup_retention_days: limits.backup_retention_days,
+    backup_retention_days_override: limits.backup_retention_days_override,
+    backup_retention_source: limits.backup_retention_source,
+    backup_is_unlimited: limits.backup_is_unlimited,
   };
 }
 
@@ -717,18 +696,9 @@ async function getAdminUserRow(userId) {
             u.backup_limit_per_agent_override,
             u.backup_storage_mb_override,
             u.backup_retention_days_override,
-            COUNT(a.id)::int AS "agentCount",
-            sub.plan AS "subscriptionPlan",
-            sub.status AS "subscriptionStatus"
+            COUNT(a.id)::int AS "agentCount"
        FROM users u
        LEFT JOIN agents a ON a.user_id = u.id
-       LEFT JOIN LATERAL (
-         SELECT plan, status
-           FROM subscriptions
-          WHERE user_id = u.id
-          ORDER BY created_at DESC
-          LIMIT 1
-       ) sub ON TRUE
       WHERE u.id = $1
       GROUP BY
         u.id,
@@ -740,9 +710,7 @@ async function getAdminUserRow(userId) {
         u.managed_backups_enabled_override,
         u.backup_limit_per_agent_override,
         u.backup_storage_mb_override,
-        u.backup_retention_days_override,
-        sub.plan,
-        sub.status`,
+        u.backup_retention_days_override`,
     [userId],
   );
 
@@ -1148,10 +1116,7 @@ router.put(
       },
     };
 
-    const nextDefaults = await updateDeploymentDefaults(
-      requestedDefaults,
-      billing.SELFHOSTED_LIMITS,
-    );
+    const nextDefaults = await updateDeploymentDefaults(requestedDefaults, PLATFORM_LIMITS);
 
     await monitoring.logEvent(
       "admin_deployment_defaults_updated",
@@ -1380,52 +1345,6 @@ router.post(
 );
 
 router.get(
-  "/settings/backup-plan-limits",
-  asyncHandler(async (_req, res) => {
-    res.json({
-      platformMode: billing.PLATFORM_MODE,
-      billingEnabled: billing.BILLING_ENABLED,
-      plans: await getBackupPlanLimits(),
-    });
-  }),
-);
-
-router.put(
-  "/settings/backup-plan-limits",
-  asyncHandler(async (req, res) => {
-    res.locals.auditContext = {
-      settings: {
-        kind: "backup_plan_limits",
-      },
-    };
-
-    // Single round-trip captures both `previous` and `next` atomically so
-    // two simultaneous admin PUTs each get a truthful audit trail — the
-    // second write's `previous` reflects the first write's `next`, not a
-    // stale pre-read.
-    const { previous, next: nextLimits } = await updateBackupPlanLimits(req.body || {});
-
-    await monitoring.logEvent(
-      "admin_backup_plan_limits_updated",
-      "Admin updated backup plan limits",
-      adminAuditMetadata(req, {
-        settings: {
-          kind: "backup_plan_limits",
-          previous,
-          next: nextLimits,
-        },
-      }),
-    );
-
-    res.json({
-      platformMode: billing.PLATFORM_MODE,
-      billingEnabled: billing.BILLING_ENABLED,
-      plans: nextLimits,
-    });
-  }),
-);
-
-router.get(
   "/release-upgrade",
   asyncHandler(async (_req, res) => {
     res.json(await releaseUpgrade.getReleaseUpgradeStatus());
@@ -1469,15 +1388,11 @@ router.post(
   }),
 );
 
-// User and entitlement administration
+// User and limit administration
 
 router.get(
   "/users",
   asyncHandler(async (_req, res) => {
-    const [deploymentDefaults, backupPlanLimits] = await Promise.all([
-      billing.IS_PAAS ? getDeploymentDefaults() : null,
-      billing.IS_PAAS && billing.BILLING_ENABLED ? getBackupPlanLimits() : null,
-    ]);
     const result = await db.query(
       `SELECT u.id,
               u.email,
@@ -1489,18 +1404,9 @@ router.get(
               u.backup_limit_per_agent_override,
               u.backup_storage_mb_override,
               u.backup_retention_days_override,
-              COUNT(a.id)::int AS "agentCount",
-              sub.plan AS "subscriptionPlan",
-              sub.status AS "subscriptionStatus"
+              COUNT(a.id)::int AS "agentCount"
          FROM users u
          LEFT JOIN agents a ON a.user_id = u.id
-         LEFT JOIN LATERAL (
-           SELECT plan, status
-             FROM subscriptions
-            WHERE user_id = u.id
-            ORDER BY created_at DESC
-            LIMIT 1
-         ) sub ON TRUE
         GROUP BY
           u.id,
           u.email,
@@ -1511,23 +1417,11 @@ router.get(
           u.managed_backups_enabled_override,
           u.backup_limit_per_agent_override,
           u.backup_storage_mb_override,
-          u.backup_retention_days_override,
-          sub.plan,
-          sub.status
+          u.backup_retention_days_override
         ORDER BY u.created_at DESC`,
     );
 
-    res.json(
-      await Promise.all(
-        result.rows.map((row) =>
-          buildAdminUserResponse(row, {
-            deploymentDefaults,
-            backupPlanLimits,
-            subscriptionRow: buildSubscriptionLookup(row),
-          }),
-        ),
-      ),
-    );
+    res.json(result.rows.map((row) => buildAdminUserResponse(row)));
   }),
 );
 
@@ -1592,23 +1486,15 @@ router.put(
       if (requestedOverride < 0) {
         return res.status(400).json({ error: "agent_limit_override must be 0 or greater" });
       }
-      if (!billing.IS_PAAS && requestedOverride > billing.SELFHOSTED_LIMITS.max_agents) {
-        return res.status(400).json({
-          error: `agent_limit_override cannot exceed the self-hosted platform ceiling (${billing.SELFHOSTED_LIMITS.max_agents})`,
-        });
+      if (requestedOverride > MAX_STORED_INTEGER) {
+        return res
+          .status(400)
+          .json({ error: `agent_limit_override cannot exceed ${MAX_STORED_INTEGER}` });
       }
       nextOverride = requestedOverride;
     }
 
-    const [deploymentDefaults, backupPlanLimits] = await Promise.all([
-      billing.IS_PAAS ? getDeploymentDefaults() : null,
-      billing.IS_PAAS && billing.BILLING_ENABLED ? getBackupPlanLimits() : null,
-    ]);
-    const previousSubscription = await billing.getSubscription(user.id, {
-      userRow: user,
-      ...(backupPlanLimits ? { backupPlanLimits } : {}),
-      ...(deploymentDefaults ? { deploymentDefaults } : {}),
-    });
+    const previousLimits = buildUserLimits(user);
 
     await db.query("UPDATE users SET agent_limit_override = $1 WHERE id = $2", [
       nextOverride,
@@ -1616,11 +1502,7 @@ router.put(
     ]);
 
     const updatedRow = await getAdminUserRow(req.params.id);
-    const responseUser = await buildAdminUserResponse(updatedRow, {
-      deploymentDefaults,
-      backupPlanLimits,
-      subscriptionRow: buildSubscriptionLookup(updatedRow),
-    });
+    const responseUser = buildAdminUserResponse(updatedRow);
 
     await monitoring.logEvent(
       "admin_user_agent_limit_updated",
@@ -1629,11 +1511,9 @@ router.put(
         : `Admin set agent cap override for ${user.email} to ${nextOverride}`,
       adminUserAuditMetadata(req, responseUser, {
         result: {
-          previousAgentLimitOverride: billing.normalizeAgentLimitOverride(
-            user.agent_limit_override,
-          ),
+          previousAgentLimitOverride: previousLimits.agent_limit_override,
           nextAgentLimitOverride: responseUser.agent_limit_override,
-          previousAgentLimit: previousSubscription.agent_limit,
+          previousAgentLimit: previousLimits.agent_limit,
           nextAgentLimit: responseUser.agent_limit,
           nextAgentLimitSource: responseUser.agent_limit_source,
           nextIsUnlimited: responseUser.is_unlimited,
@@ -1703,15 +1583,7 @@ router.put(
       "backup_retention_days_override",
     );
 
-    const [deploymentDefaults, backupPlanLimits] = await Promise.all([
-      billing.IS_PAAS ? getDeploymentDefaults() : null,
-      billing.IS_PAAS && billing.BILLING_ENABLED ? getBackupPlanLimits() : null,
-    ]);
-    const previousSubscription = await billing.getSubscription(user.id, {
-      userRow: user,
-      ...(backupPlanLimits ? { backupPlanLimits } : {}),
-      ...(deploymentDefaults ? { deploymentDefaults } : {}),
-    });
+    const previousLimits = buildUserLimits(user);
 
     await db.query(
       `UPDATE users
@@ -1724,11 +1596,7 @@ router.put(
     );
 
     const updatedRow = await getAdminUserRow(req.params.id);
-    const responseUser = await buildAdminUserResponse(updatedRow, {
-      deploymentDefaults,
-      backupPlanLimits,
-      subscriptionRow: buildSubscriptionLookup(updatedRow),
-    });
+    const responseUser = buildAdminUserResponse(updatedRow);
 
     await monitoring.logEvent(
       "admin_user_backup_limits_updated",
@@ -1736,10 +1604,10 @@ router.put(
       adminUserAuditMetadata(req, responseUser, {
         result: {
           previous: {
-            managed_backups_enabled: previousSubscription.managed_backups_enabled,
-            backup_limit_per_agent: previousSubscription.backup_limit_per_agent,
-            backup_storage_mb: previousSubscription.backup_storage_mb,
-            backup_retention_days: previousSubscription.backup_retention_days,
+            managed_backups_enabled: previousLimits.managed_backups_enabled,
+            backup_limit_per_agent: previousLimits.backup_limit_per_agent,
+            backup_storage_mb: previousLimits.backup_storage_mb,
+            backup_retention_days: previousLimits.backup_retention_days,
           },
           next: {
             managed_backups_enabled: responseUser.managed_backups_enabled,

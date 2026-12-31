@@ -59,12 +59,12 @@ Compose startup and after rotating any core value.
 
 ## Bootstrap admin account
 
-These variables seed the first administrator account on the very first boot. They are ignored on subsequent starts once an account exists. Both must be set together. An empty hosted PaaS database requires secure explicit values and refuses to start without them; a self-hosted installation may leave both blank and claim the first administrator through `/signup`. Setting only one is always invalid.
+These variables seed the first administrator account on the very first boot. They are ignored on subsequent starts once an account exists. Both must be set together. In hosted mode, an empty database requires secure explicit values and refuses to start without them; a self-hosted installation may leave both blank and claim the first administrator through `/signup`. Setting only one is always invalid.
 
-| Variable                 | Required  | Default | Description                                                                                                                                           |
-| ------------------------ | --------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DEFAULT_ADMIN_EMAIL`    | PaaS: Yes | —       | Valid, non-placeholder email address for the bootstrap admin account. Required when hosted PaaS starts with an empty user database.                   |
-| `DEFAULT_ADMIN_PASSWORD` | PaaS: Yes | —       | Password for the bootstrap admin account. Minimum 12 characters; placeholders and default-derived values are rejected before the API listener starts. |
+| Variable                 | Required    | Default | Description                                                                                                                                           |
+| ------------------------ | ----------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DEFAULT_ADMIN_EMAIL`    | Hosted: Yes | —       | Valid, non-placeholder email address for the bootstrap admin account. Required when hosted mode starts with an empty user database.                   |
+| `DEFAULT_ADMIN_PASSWORD` | Hosted: Yes | —       | Password for the bootstrap admin account. Minimum 12 characters; placeholders and default-derived values are rejected before the API listener starts. |
 
 <Warning>
   Do not set a weak or well-known password here. This account has full operator access from the
@@ -195,20 +195,20 @@ OAuth login is disabled by default. Set `OAUTH_LOGIN_ENABLED=true` along with pr
 
 ## Public signup availability and abuse protection
 
-Public signup is enabled by default and can be disabled by the operator. When it is enabled, Nora bounds signup spikes with dedicated app-level rate limits and a runtime bot challenge. Self-hosted operators may explicitly opt out of bot protection; hosted PaaS signup fails closed until Turnstile or reCAPTCHA is fully configured.
+Public signup is enabled by default and can be disabled by the operator. When it is enabled, Nora bounds signup spikes with dedicated app-level rate limits and a runtime bot challenge. Self-hosted operators may explicitly opt out of bot protection; in hosted mode, signup fails closed until Turnstile or reCAPTCHA is fully configured.
 
-| Variable                            | Required  | Default    | Description                                                                                                                                              |
-| ----------------------------------- | --------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SIGNUP_ENABLED`                    | No        | `true`     | `false` rejects new password and OAuth registrations and hides public signup actions; existing-account login remains available.                          |
-| `SIGNUP_RATE_LIMIT_BURST_MAX`       | No        | `5`        | Maximum signup attempts per IP within the burst window.                                                                                                  |
-| `SIGNUP_RATE_LIMIT_BURST_WINDOW_MS` | No        | `600000`   | Burst signup window in milliseconds.                                                                                                                     |
-| `SIGNUP_RATE_LIMIT_DAILY_MAX`       | No        | `20`       | Maximum signup attempts per IP within the daily window.                                                                                                  |
-| `SIGNUP_RATE_LIMIT_DAILY_WINDOW_MS` | No        | `86400000` | Sustained signup window in milliseconds.                                                                                                                 |
-| `SIGNUP_BOT_PROTECTION_PROVIDER`    | PaaS: Yes | `none`     | Runtime challenge provider: `none`, `turnstile`, or `recaptcha`. Hosted PaaS signup fails closed when this is `none`; self-hosted operators may opt out. |
-| `SIGNUP_TURNSTILE_SITE_KEY`         | No        | —          | Cloudflare Turnstile public site key. Required with the Turnstile provider and exposed through bootstrap status.                                         |
-| `SIGNUP_TURNSTILE_SECRET`           | No        | —          | Cloudflare Turnstile verification secret. Required with the Turnstile provider and retained only by the backend.                                         |
-| `SIGNUP_RECAPTCHA_SITE_KEY`         | No        | —          | Google reCAPTCHA public site key. Required with the reCAPTCHA provider and exposed through bootstrap status.                                             |
-| `SIGNUP_RECAPTCHA_SECRET`           | No        | —          | Google reCAPTCHA verification secret. Required with the reCAPTCHA provider and retained only by the backend.                                             |
+| Variable                            | Required    | Default    | Description                                                                                                                                                  |
+| ----------------------------------- | ----------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `SIGNUP_ENABLED`                    | No          | `true`     | `false` rejects new password and OAuth registrations and hides public signup actions; existing-account login remains available.                              |
+| `SIGNUP_RATE_LIMIT_BURST_MAX`       | No          | `5`        | Maximum signup attempts per IP within the burst window.                                                                                                      |
+| `SIGNUP_RATE_LIMIT_BURST_WINDOW_MS` | No          | `600000`   | Burst signup window in milliseconds.                                                                                                                         |
+| `SIGNUP_RATE_LIMIT_DAILY_MAX`       | No          | `20`       | Maximum signup attempts per IP within the daily window.                                                                                                      |
+| `SIGNUP_RATE_LIMIT_DAILY_WINDOW_MS` | No          | `86400000` | Sustained signup window in milliseconds.                                                                                                                     |
+| `SIGNUP_BOT_PROTECTION_PROVIDER`    | Hosted: Yes | `none`     | Runtime challenge provider: `none`, `turnstile`, or `recaptcha`. In hosted mode, signup fails closed when this is `none`; self-hosted operators may opt out. |
+| `SIGNUP_TURNSTILE_SITE_KEY`         | No          | —          | Cloudflare Turnstile public site key. Required with the Turnstile provider and exposed through bootstrap status.                                             |
+| `SIGNUP_TURNSTILE_SECRET`           | No          | —          | Cloudflare Turnstile verification secret. Required with the Turnstile provider and retained only by the backend.                                             |
+| `SIGNUP_RECAPTCHA_SITE_KEY`         | No          | —          | Google reCAPTCHA public site key. Required with the reCAPTCHA provider and exposed through bootstrap status.                                                 |
+| `SIGNUP_RECAPTCHA_SECRET`           | No          | —          | Google reCAPTCHA verification secret. Required with the reCAPTCHA provider and retained only by the backend.                                                 |
 
 `SIGNUP_ENABLED` is trimmed and parsed case-insensitively. A missing or blank value defaults to
 enabled. `true`, `1`, `yes`, and `on` enable registration; `false`, `0`, `no`, and `off` disable
@@ -265,32 +265,20 @@ The former built-in `40` attempts / `3` seconds pair is treated as a legacy defa
 
 ## Platform mode
 
-| Variable        | Required | Default      | Description                                                                                                                                                                                                                                                                                                             |
-| --------------- | -------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PLATFORM_MODE` | No       | `selfhosted` | Operating mode. `selfhosted` uses operator-defined request limits with no billing. `paas` enables Stripe billing; plan tiers control agent-count and managed-backup entitlements while per-agent compute uses operator-managed platform defaults. See [Platform modes](/configuration/platform-modes) for full details. |
+| Variable        | Required | Default      | Description                                                                                                                                                                 |
+| --------------- | -------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PLATFORM_MODE` | No       | `selfhosted` | `selfhosted` for people you know, or `paas` (hosted mode) when strangers can sign up. The mode does not change limits. See [Platform modes](/configuration/platform-modes). |
 
-## Self-hosted resource limits
+## Limits
 
-These variables are only read when `PLATFORM_MODE=selfhosted`. They define the maximum resources any single user can request when deploying an agent.
+Every limit is optional and applies in both platform modes. Blank means no limit. A value that is not a whole number stops startup. See [Limits](/configuration/platform-modes#limits) for how these combine with the values an administrator sets for one user.
 
-| Variable      | Required | Default | Description                                                                           |
-| ------------- | -------- | ------- | ------------------------------------------------------------------------------------- |
-| `MAX_VCPU`    | No       | `16`    | Maximum vCPUs a user may allocate to a single agent.                                  |
-| `MAX_RAM_MB`  | No       | `32768` | Maximum RAM in megabytes a user may allocate to a single agent.                       |
-| `MAX_DISK_GB` | No       | `500`   | Maximum requested `disk_gb`; actual storage enforcement depends on the deploy target. |
-| `MAX_AGENTS`  | No       | `50`    | Maximum number of agents a single user may deploy.                                    |
-
-## Billing / Stripe
-
-These variables are only read when `PLATFORM_MODE=paas`. See [Platform modes](/configuration/platform-modes) for a full explanation of PaaS mode.
-
-| Variable                  | Required | Default | Description                                                                                                |
-| ------------------------- | -------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| `BILLING_ENABLED`         | No       | `false` | Set to `true` to enforce Stripe subscription limits. When `false` in PaaS mode, deployments are unlimited. |
-| `STRIPE_SECRET_KEY`       | No       | —       | Stripe secret key. Use `sk_test_...` for testing and `sk_live_...` for production.                         |
-| `STRIPE_WEBHOOK_SECRET`   | No       | —       | Stripe webhook signing secret (`whsec_...`) for verifying incoming webhook events.                         |
-| `STRIPE_PRICE_PRO`        | No       | —       | Stripe Price ID (`price_...`) for the Pro subscription tier.                                               |
-| `STRIPE_PRICE_ENTERPRISE` | No       | —       | Stripe Price ID (`price_...`) for the Enterprise subscription tier.                                        |
+| Variable      | Required | Default  | Description                                                                                         |
+| ------------- | -------- | -------- | --------------------------------------------------------------------------------------------------- |
+| `MAX_VCPU`    | No       | No limit | Maximum vCPUs a user may choose for one agent.                                                      |
+| `MAX_RAM_MB`  | No       | No limit | Maximum RAM in megabytes a user may choose for one agent.                                           |
+| `MAX_DISK_GB` | No       | No limit | Maximum requested `disk_gb` for one agent; actual storage enforcement depends on the deploy target. |
+| `MAX_AGENTS`  | No       | No limit | Maximum number of agents each user may own. Administrators are exempt.                              |
 
 ## Runtime selection
 
@@ -444,13 +432,13 @@ Configure where Agent Hub fetches community templates from. Internal templates a
 
 `NORA_BACKUP_STORAGE` selects the destination. Supported values: `local` (default volume), `s3`, `r2`, `ssh`. Leave the destination credentials empty to manage them through Admin Settings instead of `.env`.
 
-| Variable                      | Required | Default | Description                                                                          |
-| ----------------------------- | -------- | ------- | ------------------------------------------------------------------------------------ |
-| `NORA_BACKUP_STORAGE`         | No       | `local` | Destination type. One of `local`, `s3`, `r2`, `ssh`.                                 |
-| `NORA_BACKUP_DIR`             | No       | —       | Override path for `local` destination. Defaults to the `nora_backups` Docker volume. |
-| `NORA_BACKUP_LIMIT_PER_AGENT` | No       | `10`    | Maximum number of retained backups per agent.                                        |
-| `NORA_BACKUP_STORAGE_MB`      | No       | `51200` | Soft cap on total backup storage in megabytes.                                       |
-| `NORA_BACKUP_RETENTION_DAYS`  | No       | `30`    | Number of days to retain expired backups before pruning.                             |
+| Variable                      | Required | Default  | Description                                                                            |
+| ----------------------------- | -------- | -------- | -------------------------------------------------------------------------------------- |
+| `NORA_BACKUP_STORAGE`         | No       | `local`  | Destination type. One of `local`, `s3`, `r2`, `ssh`.                                   |
+| `NORA_BACKUP_DIR`             | No       | —        | Override path for `local` destination. Defaults to the `nora_backups` Docker volume.   |
+| `NORA_BACKUP_LIMIT_PER_AGENT` | No       | No limit | Maximum managed backups per agent. New backups are refused at the limit.               |
+| `NORA_BACKUP_STORAGE_MB`      | No       | No limit | Maximum managed backup storage per user, in megabytes.                                 |
+| `NORA_BACKUP_RETENTION_DAYS`  | No       | `30`     | Days before a managed backup is deleted. `0` keeps backups until someone deletes them. |
 
 ### S3-compatible
 
@@ -501,7 +489,7 @@ Use `NORA_BACKUP_STORAGE=ssh`.
 | `NORA_LOG_STORAGE`                | No                                | `local`                | Destination type. One of `local`, `s3`, `r2`, `ssh`. Not `local` when `k8s` is an enabled deploy target.                                                                                                                                                                                                                                                                                 |
 | `NORA_LOG_DIR`                    | No                                | —                      | Override path for the `local` destination. Defaults to the `nora_logs` Docker volume.                                                                                                                                                                                                                                                                                                    |
 | `NORA_LOG_LOCAL_MAX_BYTES`        | No                                | `53687091200` (50 GiB) | Installation-wide disk budget for the `local` driver. Setup and upgrades write the smaller of 10 GiB and 20% of free disk when it is unset. No eviction at this cap — collection halts for every workspace until raised or logs are deleted. Ignored by `s3`/`r2`/`ssh`.                                                                                                                 |
-| `NORA_LOG_RETENTION_CEILING_DAYS` | No                                | `30`                   | Platform-wide retention ceiling in days (selfhosted mode; PaaS uses plan presets instead). Per-workspace retention is clamped to this. Setup asks; upgrades set `30` when missing.                                                                                                                                                                                                       |
+| `NORA_LOG_RETENTION_CEILING_DAYS` | No                                | `30`                   | Platform-wide retention ceiling in days. Per-workspace retention is clamped to this. Setup asks; upgrades set `30` when missing.                                                                                                                                                                                                                                                         |
 | `NORA_LOG_ENCRYPTION_KEY`         | Yes, before the first log flushes | —                      | 32-byte hex key(s) encrypting log segments at rest, separate from `NORA_BACKUP_ENCRYPTION_KEY`. Comma-separated `keyId:hexkey` pairs support rotation (first entry is current); a bare 64-char hex value is treated as key id `default`. Setup and upgrades generate one when missing and never replace an existing value. Back it up with `.env` — logs cannot be decrypted without it. |
 | `NORA_TRACES_ENABLED`             | No                                | `false`                | Platform-wide switch for OpenClaw trace collection, for every agent on the installation (there is no per-workspace switch). Leave it off for now: tracing needs OpenClaw 2026.9.3 or later, newer than Nora currently deploys. Restart `backend-api` after changing it.                                                                                                                  |
 | `NORA_OTLP_INGEST_SECRET`         | Yes, before enabling tracing      | —                      | HMAC key used to mint and verify per-agent OTLP trace-ingest keys (`x-nora-ingest-key`). Rotating it revokes every previously issued key at once.                                                                                                                                                                                                                                        |

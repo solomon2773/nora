@@ -44,6 +44,7 @@ import {
   normalizeDeployDraftResources,
   saveDeployDraft,
 } from "../../lib/clawhubDeploy";
+import { describeLimitSource, resourceChoices } from "../../lib/limits";
 
 function slugifyName(value) {
   return value
@@ -108,60 +109,72 @@ function formatMigrationTransportLabel(value) {
   return "Bundle";
 }
 
-function formatPlanLabel(plan, { selfHosted = false } = {}) {
-  const normalized = String(plan || "free")
-    .trim()
-    .toLowerCase();
-  if (selfHosted || normalized === "selfhosted") return "Self-hosted";
-  if (!normalized) return "Free";
-  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
-}
-
-function formatAgentCapValue(limit, isUnlimited) {
-  if (isUnlimited) return "Unlimited";
-  if (Number.isInteger(limit)) return String(limit);
-  return "Unknown";
-}
-
-function describeAgentCapSource(source) {
-  switch (source) {
-    case "admin_override":
-      return "Admin override";
-    case "admin_default_unlimited":
-      return "Admin default";
-    case "default":
-    default:
-      return "Default user cap";
-  }
-}
-
-function describeAgentCapDetail({
+function describeAgentLimit({
   isUnlimited,
   atLimit,
-  source,
   remainingSlots,
 }: {
   isUnlimited?: boolean;
   atLimit?: boolean;
-  source?: string;
   remainingSlots?: number | null;
 } = {}) {
-  if (isUnlimited) {
-    return source === "admin_default_unlimited"
-      ? "This admin account is uncapped by default."
-      : "No deployment cap configured for this account.";
-  }
-  if (atLimit) {
-    return "Contact your administrator to increase the limit.";
-  }
+  if (isUnlimited) return "There is no limit on how many agents you can deploy.";
+  if (atLimit) return "Contact your administrator to increase the limit.";
   if (Number.isInteger(remainingSlots)) {
     return `${remainingSlots} deployment slot${remainingSlots !== 1 ? "s" : ""} remaining.`;
   }
-  return "Deployment cap is being refreshed from the control plane.";
+  return "Your agent limit is being loaded.";
 }
 
-function fallbackLimitErrorMessage() {
-  return "You've reached your agent limit. Contact your administrator.";
+function ResourceInput({
+  label,
+  value,
+  choices,
+  min,
+  max,
+  formatChoice = String,
+  onChange,
+}: {
+  label: string;
+  value: number | "";
+  choices: number[] | null;
+  min: number;
+  max?: number | null;
+  formatChoice?: (value: number) => string;
+  onChange: (value: number | "") => void;
+}) {
+  const className = "w-full text-xl font-black text-slate-900 bg-transparent outline-none";
+  if (choices) {
+    return (
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(event) => onChange(Number(event.target.value))}
+        className={className}
+      >
+        {choices.map((choice) => (
+          <option key={choice} value={choice}>
+            {formatChoice(choice)}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  return (
+    <input
+      aria-label={label}
+      type="number"
+      inputMode="numeric"
+      min={min}
+      max={max ?? undefined}
+      step={1}
+      value={value}
+      onChange={(event) =>
+        onChange(event.target.value === "" ? "" : Math.trunc(Number(event.target.value)))
+      }
+      className={className}
+    />
+  );
 }
 
 export default function Deploy() {
@@ -169,7 +182,7 @@ export default function Deploy() {
   const [name, setName] = useState("");
   const [containerName, setContainerName] = useState("");
   const [loading, setLoading] = useState(false);
-  const [sub, setSub] = useState(null);
+  const [userLimits, setUserLimits] = useState(null);
   const [agentCount, setAgentCount] = useState(0);
   const [selectedRuntimeFamily, setSelectedRuntimeFamily] = useState("");
   const [selectedExecutionTarget, setSelectedExecutionTarget] = useState("");
@@ -186,9 +199,9 @@ export default function Deploy() {
   const [platformConfig, setPlatformConfig] = useState(null);
   const [viewerRole, setViewerRole] = useState("user");
   const migrationUploadInputRef = useRef(null);
-  const [selVcpu, setSelVcpu] = useState(1);
-  const [selRam, setSelRam] = useState(1024);
-  const [selDisk, setSelDisk] = useState(10);
+  const [selVcpu, setSelVcpu] = useState<number | "">(1);
+  const [selRam, setSelRam] = useState<number | "">(1024);
+  const [selDisk, setSelDisk] = useState<number | "">(10);
   const deployDraftHydratedRef = useRef(false);
   const deployDraftRef = useRef<any>(null);
   const resourceDefaultsInitializedRef = useRef(false);
@@ -247,10 +260,10 @@ export default function Deploy() {
     void platformPromise.then((platform) => {
       if (active) setPlatformConfig(platform);
     });
-    void fetchWithAuth("/api/billing/subscription")
+    void fetchWithAuth("/api/limits")
       .then((response) => parseOkJson(response, null))
-      .then((subscription) => {
-        if (active && subscription) setSub(subscription);
+      .then((limits) => {
+        if (active && limits) setUserLimits(limits);
       })
       .catch(() => {});
     void fetchWithAuth("/api/agents?scope=owned")
@@ -292,9 +305,9 @@ export default function Deploy() {
         defaultVcpu: deploymentDefaults.vcpu,
         defaultRamMb: deploymentDefaults.ram_mb,
         defaultDiskGb: deploymentDefaults.disk_gb,
-        maxVcpu: platformConfig?.selfhosted?.max_vcpu || 16,
-        maxRamMb: platformConfig?.selfhosted?.max_ram_mb || 32768,
-        maxDiskGb: platformConfig?.selfhosted?.max_disk_gb || 500,
+        maxVcpu: platformConfig?.limits?.max_vcpu,
+        maxRamMb: platformConfig?.limits?.max_ram_mb,
+        maxDiskGb: platformConfig?.limits?.max_disk_gb,
       });
 
       setSelVcpu(normalizedResources.vcpu);
@@ -310,13 +323,8 @@ export default function Deploy() {
     resourceDefaultsInitializedRef.current = true;
   }, [deploymentDefaults, platformConfig?.deploymentDefaults]);
 
-  const isSelfHosted = platformConfig?.mode === "selfhosted";
-  const plan = sub?.plan || "free";
-  const planLabel = formatPlanLabel(plan, { selfHosted: isSelfHosted });
-  const limit = Number.isInteger(sub?.agent_limit) ? sub.agent_limit : null;
-  const isUnlimited = Boolean(sub?.is_unlimited);
-  const limitSource =
-    sub?.agent_limit_source || (viewerRole === "admin" ? "admin_default_unlimited" : "default");
+  const limit = Number.isInteger(userLimits?.agent_limit) ? userLimits.agent_limit : null;
+  const isUnlimited = Boolean(userLimits?.is_unlimited);
   const remainingSlots =
     !isUnlimited && Number.isInteger(limit) ? Math.max(limit - agentCount, 0) : null;
   const atLimit = !isUnlimited && Number.isInteger(limit) ? agentCount >= limit : false;
@@ -387,26 +395,11 @@ export default function Deploy() {
       ) || null,
     [activeExecutionTarget, selectedSandboxProfile],
   );
-  const ramOptions = useMemo(() => {
-    const maxRam = platformConfig?.selfhosted?.max_ram_mb || 32768;
-    return Array.from(
-      new Set(
-        [selRam, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536].filter(
-          (value) => value <= maxRam || value === selRam,
-        ),
-      ),
-    ).sort((left, right) => left - right);
-  }, [platformConfig?.selfhosted?.max_ram_mb, selRam]);
-  const diskOptions = useMemo(() => {
-    const maxDisk = platformConfig?.selfhosted?.max_disk_gb || 500;
-    return Array.from(
-      new Set(
-        [selDisk, 10, 20, 50, 100, 200, 500, 1000].filter(
-          (value) => value <= maxDisk || value === selDisk,
-        ),
-      ),
-    ).sort((left, right) => left - right);
-  }, [platformConfig?.selfhosted?.max_disk_gb, selDisk]);
+  const sizeChoices = useMemo(
+    () =>
+      resourceChoices(platformConfig?.limits, { vcpu: selVcpu, ramMb: selRam, diskGb: selDisk }),
+    [platformConfig?.limits, selVcpu, selRam, selDisk],
+  );
   const canDeployExecutionTarget = Boolean(activeSandboxOption?.available);
   // Adopt mode registers an already-running external runtime by URL + token — it
   // skips provisioning, so the execution-target / sandbox / resource selectors and
@@ -530,9 +523,9 @@ export default function Deploy() {
         defaultVcpu: deploymentDefaults.vcpu,
         defaultRamMb: deploymentDefaults.ram_mb,
         defaultDiskGb: deploymentDefaults.disk_gb,
-        maxVcpu: platformConfig?.selfhosted?.max_vcpu || 16,
-        maxRamMb: platformConfig?.selfhosted?.max_ram_mb || 32768,
-        maxDiskGb: platformConfig?.selfhosted?.max_disk_gb || 500,
+        maxVcpu: platformConfig?.limits?.max_vcpu,
+        maxRamMb: platformConfig?.limits?.max_ram_mb,
+        maxDiskGb: platformConfig?.limits?.max_disk_gb,
       },
     );
 
@@ -554,9 +547,9 @@ export default function Deploy() {
         agentRoot: migrationSource.agentRoot,
         sessionRoot: migrationSource.sessionRoot,
       },
-      vcpu: isSelfHosted ? normalizedResources.vcpu : 0,
-      ramMb: isSelfHosted ? normalizedResources.ramMb : 0,
-      diskGb: isSelfHosted ? normalizedResources.diskGb : 0,
+      vcpu: normalizedResources.vcpu,
+      ramMb: normalizedResources.ramMb,
+      diskGb: normalizedResources.diskGb,
       clawhubSkills: usesClawHubStep ? loadDeployDraft()?.clawhubSkills || [] : [],
       hermesSkills: usesHermesSkillsStep ? loadDeployDraft()?.hermesSkills || [] : [],
     };
@@ -570,9 +563,9 @@ export default function Deploy() {
       defaultVcpu: deploymentDefaults.vcpu,
       defaultRamMb: deploymentDefaults.ram_mb,
       defaultDiskGb: deploymentDefaults.disk_gb,
-      maxVcpu: platformConfig?.selfhosted?.max_vcpu || 16,
-      maxRamMb: platformConfig?.selfhosted?.max_ram_mb || 32768,
-      maxDiskGb: platformConfig?.selfhosted?.max_disk_gb || 500,
+      maxVcpu: platformConfig?.limits?.max_vcpu,
+      maxRamMb: platformConfig?.limits?.max_ram_mb,
+      maxDiskGb: platformConfig?.limits?.max_disk_gb,
     });
 
     setLoading(true);
@@ -615,11 +608,6 @@ export default function Deploy() {
         return;
       }
 
-      if (res.status === 402) {
-        toast.error(data.error || fallbackLimitErrorMessage());
-        return;
-      }
-
       toast.error(data.error || "Deployment failed. Please try again.");
     } catch (error) {
       console.error(error);
@@ -647,10 +635,6 @@ export default function Deploy() {
       if (res.ok) {
         clearDeployDraft();
         window.location.href = data?.id ? `/app/agents/${data.id}` : "/app/agents";
-        return;
-      }
-      if (res.status === 402) {
-        toast.error(data.error || fallbackLimitErrorMessage());
         return;
       }
       toast.error(data.error || "Could not adopt the runtime. Check the URL and token.");
@@ -907,24 +891,16 @@ export default function Deploy() {
               <div>
                 <p className={`text-sm font-bold ${atLimit ? "text-red-700" : "text-white"}`}>
                   {isUnlimited || !Number.isInteger(limit)
-                    ? `${planLabel} account — ${agentCount} agents deployed`
-                    : `${planLabel} account — ${agentCount}/${formatAgentCapValue(
-                        limit,
-                        false,
-                      )} agents used`}
+                    ? `${agentCount} agents deployed`
+                    : `${agentCount}/${limit} agents used`}
                 </p>
                 <p className={`text-xs mt-0.5 ${atLimit ? "text-red-500" : "text-slate-400"}`}>
-                  {describeAgentCapDetail({
-                    isUnlimited,
-                    atLimit,
-                    source: limitSource,
-                    remainingSlots,
-                  })}
+                  {describeAgentLimit({ isUnlimited, atLimit, remainingSlots })}
                 </p>
                 <p
                   className={`mt-1 text-[11px] font-semibold ${atLimit ? "text-red-600" : "text-slate-500"}`}
                 >
-                  Cap source: {describeAgentCapSource(limitSource)}
+                  {describeLimitSource(userLimits?.agent_limit_source)}
                 </p>
               </div>
             </div>
@@ -1631,29 +1607,17 @@ export default function Deploy() {
                       <Cpu size={16} />
                       <span className="text-[10px] font-black uppercase tracking-widest">vCPU</span>
                     </div>
-                    {isSelfHosted ? (
-                      <select
-                        value={selVcpu}
-                        onChange={(e) => {
-                          resourceSelectionDirtyRef.current = true;
-                          setSelVcpu(Number(e.target.value));
-                        }}
-                        className="text-xl font-black text-slate-900 bg-transparent outline-none"
-                      >
-                        {Array.from(
-                          { length: platformConfig?.selfhosted?.max_vcpu || 16 },
-                          (_, i) => i + 1,
-                        ).map((v) => (
-                          <option key={v} value={v}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="text-xl font-black text-slate-900">
-                        {sub?.vcpu || deploymentDefaults.vcpu}
-                      </span>
-                    )}
+                    <ResourceInput
+                      label="vCPU"
+                      value={selVcpu}
+                      choices={sizeChoices.vcpu}
+                      min={1}
+                      max={platformConfig?.limits?.max_vcpu}
+                      onChange={(value) => {
+                        resourceSelectionDirtyRef.current = true;
+                        setSelVcpu(value);
+                      }}
+                    />
                     <span className="text-[10px] text-slate-400 font-medium">cores</span>
                   </div>
                   <div className="p-5 rounded-2xl bg-slate-50 border border-slate-100 flex flex-col gap-2">
@@ -1661,53 +1625,40 @@ export default function Deploy() {
                       <MemoryStick size={16} />
                       <span className="text-[10px] font-black uppercase tracking-widest">RAM</span>
                     </div>
-                    {isSelfHosted ? (
-                      <select
-                        value={selRam}
-                        onChange={(e) => {
-                          resourceSelectionDirtyRef.current = true;
-                          setSelRam(Number(e.target.value));
-                        }}
-                        className="text-xl font-black text-slate-900 bg-transparent outline-none"
-                      >
-                        {ramOptions.map((value) => (
-                          <option key={value} value={value}>
-                            {value >= 1024 ? `${value / 1024} GB` : `${value} MB`}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="text-xl font-black text-slate-900">
-                        {(sub?.ram_mb || deploymentDefaults.ram_mb) / 1024}
-                      </span>
-                    )}
-                    <span className="text-[10px] text-slate-400 font-medium">GB</span>
+                    <ResourceInput
+                      label="RAM in MB"
+                      value={selRam}
+                      choices={sizeChoices.ramMb}
+                      min={512}
+                      max={platformConfig?.limits?.max_ram_mb}
+                      formatChoice={(value) =>
+                        value % 1024 === 0 ? `${value / 1024} GB` : `${value} MB`
+                      }
+                      onChange={(value) => {
+                        resourceSelectionDirtyRef.current = true;
+                        setSelRam(value);
+                      }}
+                    />
+                    <span className="text-[10px] text-slate-400 font-medium">
+                      {sizeChoices.ramMb ? "memory" : "MB"}
+                    </span>
                   </div>
                   <div className="p-5 rounded-2xl bg-slate-50 border border-slate-100 flex flex-col gap-2">
                     <div className="flex items-center gap-2 text-purple-600">
                       <HardDrive size={16} />
                       <span className="text-[10px] font-black uppercase tracking-widest">Disk</span>
                     </div>
-                    {isSelfHosted ? (
-                      <select
-                        value={selDisk}
-                        onChange={(e) => {
-                          resourceSelectionDirtyRef.current = true;
-                          setSelDisk(Number(e.target.value));
-                        }}
-                        className="text-xl font-black text-slate-900 bg-transparent outline-none"
-                      >
-                        {diskOptions.map((value) => (
-                          <option key={value} value={value}>
-                            {value}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <span className="text-xl font-black text-slate-900">
-                        {sub?.disk_gb || deploymentDefaults.disk_gb}
-                      </span>
-                    )}
+                    <ResourceInput
+                      label="Disk in GB"
+                      value={selDisk}
+                      choices={sizeChoices.diskGb}
+                      min={10}
+                      max={platformConfig?.limits?.max_disk_gb}
+                      onChange={(value) => {
+                        resourceSelectionDirtyRef.current = true;
+                        setSelDisk(value);
+                      }}
+                    />
                     <span className="text-[10px] text-slate-400 font-medium">GB SSD</span>
                   </div>
                 </div>

@@ -48,7 +48,7 @@ The installer script is the fastest path to a running Nora instance. It handles 
     1. Verify or install Docker, Docker Compose, Git, and OpenSSL
     2. Clone the repository (if running via the curl pipe)
     3. Generate or preserve secrets for JWTs, AES encryption, managed backups, Agent Hub keys, and the database
-    4. Choose platform mode: **self-hosted** (operator-defined resource limits) or **PaaS** (Stripe billing)
+    4. Choose platform mode: **self-hosted** (people you know) or **hosted** (strangers can sign up), then set optional limits
     5. Choose whether to keep the GA **Docker** backend enabled and whether to opt into the experimental **Proxmox LXC** target. Kubernetes clusters are registered after setup in **Admin -> Kubernetes**. Proxmox stays disabled by default and requires secure API/SSH configuration plus the real-host smoke test.
     6. Choose which runtime families to enable: **OpenClaw** (on by default) and **Hermes** (opt-in). Either can be declined, and only the enabled ones have their agent images built — declining OpenClaw skips building `nora-openclaw-agent:local` entirely. **NemoClaw** is a sandbox profile for OpenClaw agents, so it is only offered when OpenClaw is enabled. Declining every runtime family falls back to OpenClaw, since an install with none cannot deploy an agent.
     7. Choose access mode: **local only** (`http://localhost:8080`), **public domain behind a proxy**, or **public domain with TLS at Nginx**
@@ -73,7 +73,7 @@ The installer script is the fastest path to a running Nora instance. It handles 
     http://localhost:8080
     ```
 
-    If setup selected a different port, use the printed URL instead. If you skipped the bootstrap admin account, go to `/signup` on that origin. On a fresh self-hosted instance the signup page runs in "claim this server" mode and the first account you create becomes the platform admin (see [Security architecture](/concepts/security)). Hosted PaaS cannot skip bootstrap-admin creation.
+    If setup selected a different port, use the printed URL instead. If you skipped the bootstrap admin account, go to `/signup` on that origin. On a fresh self-hosted instance the signup page runs in "claim this server" mode and the first account you create becomes the platform admin (see [Security architecture](/concepts/security)). Hosted mode cannot skip bootstrap-admin creation.
 
   </Step>
 </Steps>
@@ -146,13 +146,13 @@ Use manual setup when you want full control over every configuration value befor
       each with `openssl rand -hex 32` before running the update command. Also replace both
       `DEFAULT_ADMIN_EMAIL` and `DEFAULT_ADMIN_PASSWORD` placeholders with a secure bootstrap
       account. A self-hosted install may blank both values to use first-account claim through
-      `/signup`; hosted PaaS requires both values before startup.
+      `/signup`; hosted mode requires both values before startup.
     </Warning>
 
   </Step>
 
   <Step title="Open the dashboard">
-    Once the stack is up, open your browser to `http://localhost:8080`. On self-hosted Nora, open `/signup` to create your operator account if you did not pre-seed a bootstrap admin. On a fresh database this runs as first-run claim, and the first account created becomes the platform admin. Hosted PaaS requires a pre-seeded administrator.
+    Once the stack is up, open your browser to `http://localhost:8080`. On self-hosted Nora, open `/signup` to create your operator account if you did not pre-seed a bootstrap admin. On a fresh database this runs as first-run claim, and the first account created becomes the platform admin. Hosted mode requires a pre-seeded administrator.
   </Step>
 </Steps>
 

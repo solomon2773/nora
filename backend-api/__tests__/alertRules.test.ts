@@ -486,12 +486,6 @@ describe("HTTP routes", () => {
       .fn()
       .mockResolvedValue({ workspaces: [], uniqueFleetTotalUsd: 0 }),
   }));
-  jest.mock("../billing", () => ({
-    BILLING_ENABLED: false,
-    PLATFORM_MODE: "selfhosted",
-    enforceLimits: jest.fn().mockResolvedValue({ allowed: true }),
-    getSubscription: jest.fn().mockResolvedValue({ plan: "selfhosted" }),
-  }));
 
   const app = require("../server");
   const userToken = jwt.sign({ id: "user-1", role: "user" }, JWT_SECRET, { expiresIn: "1h" });

@@ -4,6 +4,49 @@ All notable changes to Nora are documented here. Each entry summarizes the
 corresponding [GitHub release](https://github.com/solomon2773/nora/releases),
 which carries the full notes and verification details.
 
+## [v2.0.0](https://github.com/solomon2773/nora/releases/tag/v2.0.0) — unreleased
+
+Nora no longer includes billing, and every limit is now optional. The Stripe integration that agents
+use is unchanged. Read the upgrade notes before updating: they cover what to cancel in Stripe and how
+to keep your current limits.
+
+### Upgrade notes
+
+- **Stripe keeps charging until you cancel.** Nora no longer talks to Stripe. Cancel existing
+  subscriptions there. Nora logs a warning at startup while uncanceled ones remain in its database,
+  and keeps the old records.
+- **`MAX_AGENTS` is now each user's limit.** It used to be 3 agents per user unless an administrator
+  changed it. Set `MAX_AGENTS=3` to keep that.
+- **Blank limits now mean no limit.** This covers `MAX_VCPU`, `MAX_RAM_MB`, `MAX_DISK_GB`,
+  `MAX_AGENTS`, `NORA_BACKUP_LIMIT_PER_AGENT`, and `NORA_BACKUP_STORAGE_MB`. Set them if people you
+  do not know can sign up.
+- **Log retention in hosted mode** is `NORA_LOG_RETENTION_CEILING_DAYS` (30 days by default) instead
+  of a value per plan. Set it to `90` before upgrading if you kept logs that long.
+- **API clients:** `GET /limits` replaces `GET /billing/subscription`, and a reached limit returns
+  `403` with a `code` instead of `402`.
+
+The [upgrade guide](https://docs.norafleet.ai/guides/upgrades) has the full list.
+
+### Added
+
+- **Optional limits in both platform modes.** Operators can limit CPU, memory, and disk per agent,
+  and agents and backups per user. Administrators can set a different agent or backup limit for one
+  user. Users see their limits and usage under **Settings → Usage & Limits**.
+
+### Changed
+
+- **Users choose their agent's size in hosted mode,** within the operator's limits, instead of always
+  getting the platform default.
+- **Copies of an agent follow the current size limits.** A copy used to keep the size of its source.
+- **`PLATFORM_MODE=paas` is now called hosted mode** and only controls safety checks for instances
+  that strangers can sign up to.
+
+### Removed
+
+- **Billing:** Stripe checkout, customer portal, webhook, plans, plan settings, and the `stripe`
+  package, along with the `BILLING_ENABLED` and `STRIPE_*` settings.
+- **The pricing page.** Its address redirects to the home page.
+
 ## [v1.23.0](https://github.com/solomon2773/nora/releases/tag/v1.23.0) — 2026-11-21
 
 Observability release. Nora gains a full logging and tracing control plane — opt-in encrypted

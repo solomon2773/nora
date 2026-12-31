@@ -57,17 +57,18 @@ Best fit:
 - architecture discussion
 - runtime or product-direction questions
 
-## 5. Licensing, self-hosting, and PaaS mode
+## 5. Licensing, self-hosting, and hosted mode
 
-Use the public OSS and licensing page when you need the short version of what Apache 2.0 allows or when you want to run Nora in PaaS mode for your own business.
+Nora is Apache-2.0 licensed, so you can use, change, and run it commercially, including as a service for other people. Read the license and the platform mode guide first.
 
-- [Open source / license / PaaS mode](https://norafleet.ai/pricing)
+- [LICENSE](LICENSE)
+- [Platform modes and limits](https://docs.norafleet.ai/configuration/platform-modes)
 - [README Quick Start](README.md#quick-start)
 
 Best fit:
 
 - you want to confirm commercial usage rights
-- you want to run Nora as your own hosted product or internal platform
+- you want to run Nora for your own customers or as an internal platform
 - you need the difference between `selfhosted` and `paas`
 - you want the public repo and public site entry points in one place
 
@@ -86,7 +87,7 @@ Best fit:
 
 To reduce back-and-forth, include:
 
-- your deployment mode: self-hosted, public browser entry, or self-run PaaS mode
+- your deployment mode: self-hosted, public browser entry, or your own instance in hosted mode
 - OS and environment details
 - whether you used `setup.sh`, `setup.ps1`, or manual setup
 - whether Nora is running in local mode, public-domain proxy mode, or public-domain TLS mode
@@ -120,4 +121,4 @@ If you are unsure where to start:
 - choose [signup](https://norafleet.ai/signup) or [login](https://norafleet.ai/login) if you want the default public browser entry
 - choose [GitHub Discussions](https://github.com/solomon2773/nora/discussions) if you want implementation discussion or setup guidance
 - choose [SECURITY.md](SECURITY.md) if the issue could expose systems, credentials, sessions, or users
-- choose [open source / license / PaaS mode](https://norafleet.ai/pricing) if you want the short public explanation of OSS rights and hosted-user-owned deployment mode
+- choose [platform modes and limits](https://docs.norafleet.ai/configuration/platform-modes) if you want to host Nora for people you do not know

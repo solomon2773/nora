@@ -130,26 +130,4 @@ describe("backup storage settings", () => {
       }).s3Region,
     ).toBe("auto");
   });
-
-  it("validates backup plan limit settings", () => {
-    const { platformSettings } = loadPlatformSettings();
-
-    expect(
-      platformSettings.parseRequiredBackupPlanLimits({
-        plans: {
-          free: {
-            managed_backups_enabled: true,
-            backup_limit_per_agent: "2",
-            backup_storage_mb: "512",
-            backup_retention_days: "7",
-          },
-        },
-      }).free,
-    ).toEqual({
-      managed_backups_enabled: true,
-      backup_limit_per_agent: 2,
-      backup_storage_mb: 512,
-      backup_retention_days: 7,
-    });
-  });
 });

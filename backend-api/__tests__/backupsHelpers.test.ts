@@ -41,9 +41,6 @@ jest.mock("../platformSettings", () => ({
     localPath: "/tmp/test-backups",
   })),
 }));
-jest.mock("../billing", () => ({
-  getEffectiveSubscription: jest.fn(),
-}));
 jest.mock("../agentMigrations", () => ({
   buildMigrationManifestFromAgent: mockBuildMigrationManifestFromAgent,
   createMigrationDraft: jest.fn(),

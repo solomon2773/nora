@@ -67,7 +67,7 @@ module.exports = {
       tags: ["Auth"],
       summary: "Public runtime authentication bootstrap status",
       description:
-        "Reports self-hosted first-account admin claim state plus safe runtime OAuth, signup availability, platform-mode, and signup-challenge metadata. Hosted PaaS requires an explicit bootstrap administrator and never exposes public admin claim. Public; never exposes verification secrets.",
+        "Reports self-hosted first-account admin claim state plus safe runtime OAuth, signup availability, platform-mode, and signup-challenge metadata. Hosted mode requires an explicit bootstrap administrator and never exposes public admin claim. Public; never exposes verification secrets.",
       security: [],
       responses: ok("Status", {
         type: "object",
@@ -106,7 +106,7 @@ module.exports = {
       tags: ["Auth"],
       summary: "Create an operator account",
       description:
-        "The first registered user becomes platform admin only on an empty self-hosted installation. Hosted PaaS requires a pre-seeded administrator, so public signup creates regular users. Rate-limited and challenge-protected when configured.",
+        "The first registered user becomes platform admin only on an empty self-hosted installation. Hosted mode requires a pre-seeded administrator, so public signup creates regular users. Rate-limited and challenge-protected when configured.",
       security: [],
       requestBody: signupBody,
       responses: {
