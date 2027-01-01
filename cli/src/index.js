@@ -42,6 +42,17 @@ function printSubcommandHelp(name, cmd) {
   }
 }
 
+function printCommandHelp(name, cmd) {
+  const options = cmd.options || [];
+  console.log(`Usage: nora ${name}${options.length > 0 ? " [options]" : ""}\n`);
+  if (cmd.describe) console.log(cmd.describe);
+  if (options.length === 0) return;
+  console.log("\nOptions:");
+  for (const [flag, description] of options) {
+    console.log(`  ${flag.padEnd(22)} ${description}`);
+  }
+}
+
 async function main(argv) {
   const { positional, flags } = parseArgs(argv);
   if (flags.version) {
@@ -68,7 +79,7 @@ async function main(argv) {
   if (cmd.subcommands) {
     if (rest.length === 0 || flags.help) {
       printSubcommandHelp(name, cmd);
-      return rest.length === 0 ? 1 : 0;
+      return flags.help ? 0 : 1;
     }
     const [sub, ...subArgs] = rest;
     const def = cmd.subcommands[sub];
@@ -78,6 +89,12 @@ async function main(argv) {
       return 1;
     }
     await def.run(subArgs, flags);
+    return 0;
+  }
+
+  // Handle help here so that asking about a command never runs it.
+  if (flags.help) {
+    printCommandHelp(name, cmd);
     return 0;
   }
 

@@ -45,5 +45,6 @@ async function run(args, flags) {
 
 module.exports = {
   describe: "Run the Nora MCP server on stdio (for Claude Code, Claude Desktop, Cursor)",
+  options: [["--allow-destructive", "Enable the MCP server's destructive tools"]],
   run,
 };

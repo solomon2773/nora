@@ -26,3 +26,14 @@ test("--flag followed by another --flag treats first as boolean", () => {
   assert.deepStrictEqual(result.flags, { help: true });
   assert.deepStrictEqual(result.positional, []);
 });
+
+test("a known switch does not swallow the token after it", () => {
+  assert.deepStrictEqual(parseArgs(["agents", "--json", "list"]), {
+    positional: ["agents", "list"],
+    flags: { json: true },
+  });
+  assert.deepStrictEqual(parseArgs(["--help", "agents"]), {
+    positional: ["agents"],
+    flags: { help: true },
+  });
+});
