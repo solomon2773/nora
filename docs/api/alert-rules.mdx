@@ -105,6 +105,6 @@ POST /api/workspaces/{workspaceId}/alert-rules/{ruleId}/test
 
 **Required role:** `admin`.
 
-Fires a synthetic event matching the rule's pattern through the same delivery pipeline. Webhooks are queued with retry; emails are sent inline. Use this to verify channel configuration without waiting for a real event.
+Fires a synthetic event matching the rule's pattern through the same delivery pipeline. Webhooks are queued with retry; emails are sent inline. Use this to verify channel configuration without waiting for a real event. Only this rule's channels are used, even when other rules match the same pattern, and a disabled rule still delivers so you can check it before enabling it.
 
 **Response 200:** `{ "success": true }`. Delivery results land asynchronously on the rule's `lastFiredAt` and `lastError`.

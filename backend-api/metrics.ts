@@ -585,6 +585,8 @@ async function getTokenCostBreakdown(agentId, costWindow) {
     input_tokens: inputTokens,
     output_tokens: outputTokens,
     total_cost: roundCurrency(tokenCost),
+    // Unrounded, for the same reason as token_cost_raw on each model.
+    total_cost_raw: tokenCost,
     models,
   };
 }
@@ -648,11 +650,11 @@ async function getAgentCost(agentId, options = {}) {
   if (!agentResult.rows[0]) return null;
 
   const tokenDetails = await getTokenCostBreakdown(agentId, costWindow);
-  const tokenCost = tokenDetails.total_cost;
 
   return {
-    token_cost: roundCurrency(tokenCost),
-    total_cost: roundCurrency(tokenCost),
+    token_cost: tokenDetails.total_cost,
+    total_cost: tokenDetails.total_cost,
+    total_cost_raw: tokenDetails.total_cost_raw,
     input_tokens: tokenDetails.input_tokens,
     output_tokens: tokenDetails.output_tokens,
     total_tokens: tokenDetails.total_tokens,
@@ -706,6 +708,18 @@ async function buildCostRow(agent, options = {}) {
 }
 
 /**
+ * Total agent cost rows in USD, rounding once at the end. Summing the
+ * cent-rounded `total_cost` values instead would drop every agent below half a
+ * cent and overcount every agent just above it.
+ *
+ * @param {Array} rows - Per-agent cost rows.
+ * @returns {number} Total rounded to cents.
+ */
+function sumAgentCosts(rows) {
+  return roundCurrency(rows.reduce((sum, row) => sum + (row.total_cost_raw ?? row.total_cost), 0));
+}
+
+/**
  * Sum costs for every agent in a workspace, optionally restricted to a
  * lookback window. Returns token-cost rows plus a workspace total in USD.
  *
@@ -730,13 +744,12 @@ async function getWorkspaceCost(workspaceId, options = {}) {
     periodEnd: costWindow.end.toISOString(),
   };
   const perAgent = await Promise.all(agents.map((agent) => buildCostRow(agent, windowOptions)));
-  const total = perAgent.reduce((sum, row) => sum + (row.total_cost || 0), 0);
   return {
     workspaceId,
     periodDays: costWindow.periodDays,
     periodStart: costWindow.start.toISOString(),
     periodEnd: costWindow.end.toISOString(),
-    totalUsd: Math.round(total * 100) / 100,
+    totalUsd: sumAgentCosts(perAgent),
     perAgent,
   };
 }
@@ -794,8 +807,7 @@ async function getAccessibleWorkspaceCosts(userId, options = {}) {
   const unassignedPerAgent = await Promise.all(
     unassignedRows.rows.map((agent) => buildCostRow(agent, windowOptions)),
   );
-  const unassignedTotalUsd =
-    Math.round(unassignedPerAgent.reduce((sum, row) => sum + (row.total_cost || 0), 0) * 100) / 100;
+  const unassignedTotalUsd = sumAgentCosts(unassignedPerAgent);
 
   const uniqueAgents = new Map();
   for (const workspace of workspaces) {
@@ -807,12 +819,8 @@ async function getAccessibleWorkspaceCosts(userId, options = {}) {
     if (!uniqueAgents.has(agent.agentId)) uniqueAgents.set(agent.agentId, agent);
   }
 
-  const uniqueFleetTotalUsd =
-    Math.round(
-      [...uniqueAgents.values()].reduce((sum, row) => sum + (row.total_cost || 0), 0) * 100,
-    ) / 100;
-  const workspaceTotalUsd =
-    Math.round(workspaces.reduce((sum, row) => sum + (row.totalUsd || 0), 0) * 100) / 100;
+  const uniqueFleetTotalUsd = sumAgentCosts([...uniqueAgents.values()]);
+  const workspaceTotalUsd = sumAgentCosts(workspaces.flatMap((workspace) => workspace.perAgent));
 
   return {
     periodDays: costWindow.periodDays,

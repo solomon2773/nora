@@ -95,6 +95,66 @@ describe("cost metrics", () => {
     );
   });
 
+  describe("fleet totals made of sub-cent agents", () => {
+    // Answers by query shape so concurrent per-agent lookups cannot interleave.
+    // At the $0.01/1K fallback rate, 400 tokens cost $0.004: a displayed zero.
+    function mockFleet({ workspaces = [], unassigned = [], tokens = 400 }) {
+      mockDb.query.mockImplementation(async (sql, params) => {
+        if (/FROM usage_metrics/.test(sql)) {
+          return { rows: [{ model: "Unknown model", total_tokens: tokens, request_count: 1 }] };
+        }
+        if (/SELECT id FROM agents/.test(sql)) return { rows: [{ id: params[0] }] };
+        if (/JOIN workspace_agents/.test(sql)) {
+          return { rows: workspaces.find((workspace) => workspace.id === params[0])?.agents || [] };
+        }
+        if (/FROM workspaces w/.test(sql)) {
+          return { rows: workspaces.map(({ id }) => ({ id, name: id, role: "owner" })) };
+        }
+        if (/NOT EXISTS/.test(sql)) return { rows: unassigned };
+        throw new Error(`Unexpected query: ${sql}`);
+      });
+    }
+
+    const agents = (prefix, count) =>
+      Array.from({ length: count }, (_, i) => ({ id: `${prefix}-${i}`, name: `${prefix}-${i}` }));
+
+    it("does not round each agent to cents before totalling a workspace", async () => {
+      mockFleet({ workspaces: [{ id: "ws-1", agents: agents("a", 100) }] });
+
+      const cost = await metrics.getWorkspaceCost("ws-1", { periodDays: 30 });
+
+      expect(cost.totalUsd).toBe(0.4);
+      expect(cost.perAgent[0].total_cost).toBe(0);
+    });
+
+    it("does not overstate a workspace whose agents each round up", async () => {
+      mockFleet({ workspaces: [{ id: "ws-1", agents: agents("a", 100) }], tokens: 600 });
+
+      const cost = await metrics.getWorkspaceCost("ws-1", { periodDays: 30 });
+
+      expect(cost.totalUsd).toBe(0.6);
+      expect(cost.perAgent[0].total_cost).toBe(0.01);
+    });
+
+    it("keeps sub-cent spend in every all-workspaces total", async () => {
+      const shared = agents("shared", 1);
+      mockFleet({
+        workspaces: [
+          { id: "ws-1", agents: shared },
+          { id: "ws-2", agents: [...shared, ...agents("b", 1)] },
+        ],
+        unassigned: agents("u", 5),
+      });
+
+      const cost = await metrics.getAccessibleWorkspaceCosts("user-1", { periodDays: 30 });
+
+      // Workspaces hold 1 + 2 agents, five are unassigned, seven are unique.
+      expect(cost.workspaceTotalUsd).toBe(0.01);
+      expect(cost.unassigned.totalUsd).toBe(0.02);
+      expect(cost.uniqueFleetTotalUsd).toBe(0.03);
+    });
+  });
+
   it("rejects invalid custom date ranges", () => {
     expect(() =>
       metrics.parseCostQuery({
