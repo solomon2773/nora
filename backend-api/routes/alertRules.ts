@@ -81,22 +81,14 @@ router.delete("/:ruleId", requireWorkspaceRole("admin", "id"), async (req, res) 
   }
 });
 
-// Test-fire: deliver a synthetic event through the rule to validate the
-// channels are reachable. Useful for "is my Slack webhook working?" smoke
-// tests from the UI.
+// Test-fire: deliver a synthetic event through this rule alone, enabled or not,
+// to validate the channels are reachable. Useful for "is my Slack webhook
+// working?" smoke tests from the UI.
 router.post("/:ruleId/test", requireWorkspaceRole("admin", "id"), async (req, res) => {
   try {
     const rule = await alertRules.getRule(req.params.ruleId, req.params.id);
     if (!rule) return res.status(404).json({ error: "Alert rule not found" });
-
-    const fakeEvent = {
-      type: rule.eventPattern.endsWith(".*")
-        ? `${rule.eventPattern.slice(0, -2)}.test`
-        : rule.eventPattern,
-      message: `Nora test alert from rule "${rule.name}"`,
-      metadata: { workspace: { id: req.params.id }, test: true },
-    };
-    await alertRules.evaluateAndDeliver(fakeEvent.type, fakeEvent.message, fakeEvent.metadata);
+    await alertRules.sendTestEvent(rule);
     res.json({ success: true });
   } catch (e) {
     res.status(e.statusCode || 500).json({ error: e.message });

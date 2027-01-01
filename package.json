@@ -21,12 +21,12 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@typescript-eslint/eslint-plugin": "^8.75.0",
+    "@typescript-eslint/eslint-plugin": "^8.77.0",
     "@typescript-eslint/parser": "^8.75.0",
-    "eslint": "^10.16.0",
-    "globals": "^17.12.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "license-checker": "^25.0.1",
-    "prettier": "^3.9.6",
-    "yaml": "^2.9.0"
+    "prettier": "^3.10.3",
+    "yaml": "^2.9.1"
   }
 }

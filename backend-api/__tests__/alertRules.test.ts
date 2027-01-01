@@ -562,4 +562,72 @@ describe("HTTP routes", () => {
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
   });
+
+  describe("POST /:id/alert-rules/:ruleId/test", () => {
+    const rule = (id, overrides = {}) => ({
+      id,
+      workspace_id: "ws-1",
+      name: id,
+      event_pattern: "agent.*",
+      channels: [{ type: "webhook", url: `https://hooks/${id}` }],
+      enabled: true,
+      ...overrides,
+    });
+
+    // Answers by query shape: the handler may or may not load sibling rules.
+    function mockWorkspaceRules(rules) {
+      mockDb.query.mockImplementation(async (sql, params = []) => {
+        if (/UPDATE alert_rules/.test(sql)) return { rows: [] };
+        if (/FROM alert_rules/.test(sql)) {
+          return /WHERE enabled = true/.test(sql)
+            ? { rows: rules.filter((entry) => entry.enabled) }
+            : { rows: rules.filter((entry) => entry.id === params[0]) };
+        }
+        return { rows: [{ id: "ws-1", user_id: "creator", role: "admin" }] };
+      });
+    }
+    const sendTest = (id) => auth(request(app).post(`/workspaces/ws-1/alert-rules/${id}/test`));
+
+    beforeEach(() => mockAddAlertDeliveryJob.mockReset().mockResolvedValue({ id: "job-1" }));
+
+    it("delivers only through the rule being tested", async () => {
+      mockWorkspaceRules([rule("r-1"), rule("r-2"), rule("r-all", { event_pattern: "*" })]);
+
+      const res = await sendTest("r-1");
+
+      expect(res.status).toBe(200);
+      expect(mockAddAlertDeliveryJob).toHaveBeenCalledTimes(1);
+      expect(mockAddAlertDeliveryJob).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ruleId: "r-1",
+          ruleName: "r-1",
+          workspaceId: "ws-1",
+          channel: { type: "webhook", url: "https://hooks/r-1" },
+          eventType: "agent.test",
+          metadata: { workspace: { id: "ws-1" }, test: true },
+        }),
+      );
+      const fired = mockDb.query.mock.calls.filter(([sql]) => /UPDATE alert_rules/.test(sql));
+      expect(fired.map(([, params]) => params[0])).toEqual(["r-1"]);
+    });
+
+    it("delivers a disabled rule's test event instead of reporting a silent success", async () => {
+      mockWorkspaceRules([rule("r-off", { enabled: false })]);
+
+      const res = await sendTest("r-off");
+
+      expect(res.status).toBe(200);
+      expect(mockAddAlertDeliveryJob).toHaveBeenCalledTimes(1);
+      expect(mockAddAlertDeliveryJob.mock.calls[0][0].ruleId).toBe("r-off");
+    });
+
+    it("returns 404 without delivering when the rule is not in the workspace", async () => {
+      mockWorkspaceRules([rule("r-1")]);
+
+      const res = await sendTest("r-missing");
+
+      expect(res.status).toBe(404);
+      expect(mockAddAlertDeliveryJob).not.toHaveBeenCalled();
+    });
+  });
 });
