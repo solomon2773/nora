@@ -72,11 +72,19 @@ function validateCron(cron, timezone = "UTC") {
   }
 }
 
+// A 'prompt' action requires prompt text; lifecycle actions ignore it.
+function assertPromptForAction(actionType, prompt) {
+  if (actionType === "prompt" && !String(prompt || "").trim()) {
+    throw httpError("A prompt is required for the 'prompt' action", 400);
+  }
+}
+
 /**
  * Normalize supplied schedule fields using create or partial-update validation rules.
  *
  * @param {Object} [input={}] - Requested schedule fields.
- * @param {Object} [options={}] - Set `partial` for update semantics.
+ * @param {Object} [options={}] - Set `partial` for update semantics, where the
+ * caller checks the prompt requirement against the stored schedule.
  * @returns {Object} Normalized database-facing fields that were supplied.
  */
 function normalizeInput(input = {}, { partial = false } = {}) {
@@ -113,13 +121,7 @@ function normalizeInput(input = {}, { partial = false } = {}) {
     out.cron = cron;
   }
 
-  // A 'prompt' action requires prompt text; lifecycle actions ignore it.
-  const effectiveAction = out.action_type;
-  if (effectiveAction === "prompt") {
-    if ((has("prompt") || !partial) && !String(out.prompt || "").trim()) {
-      throw httpError("A prompt is required for the 'prompt' action", 400);
-    }
-  }
+  if (!partial) assertPromptForAction(out.action_type, out.prompt);
   return out;
 }
 
@@ -207,7 +209,16 @@ async function createSchedule(agentId, createdBy, input = {}) {
 async function updateSchedule(agentId, scheduleId, input = {}) {
   const existing = await getSchedule(agentId, scheduleId);
   if (!existing) return null;
-  const fields = normalizeInput({ action_type: existing.action_type, ...input }, { partial: true });
+  const fields = normalizeInput(input, { partial: true });
+
+  // Validate the action the schedule will end up with, not just the supplied
+  // fields: switching to 'prompt' needs text from this request or a stored one.
+  // Edits that touch neither field pass, so an older schedule saved without a
+  // prompt can still be renamed, retimed, or paused.
+  if (fields.action_type !== undefined || fields.prompt !== undefined) {
+    const prompt = fields.prompt !== undefined ? fields.prompt : existing.prompt;
+    assertPromptForAction(fields.action_type ?? existing.action_type, prompt);
+  }
 
   const cron = fields.cron ?? existing.cron;
   const timezone = fields.timezone ?? existing.timezone;
