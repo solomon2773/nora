@@ -41,7 +41,9 @@ function processGroupExists(pid: number) {
   }
 }
 
-async function waitUntil(predicate: () => boolean, timeoutMs = 5000) {
+// The default stays under Vitest's 5 s test timeout, so a stuck wait reports
+// itself instead of surfacing as a bare "Test timed out".
+async function waitUntil(predicate: () => boolean, timeoutMs = 4000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (predicate()) return;
@@ -72,10 +74,30 @@ function termIgnoringDescendantCommand(groupFile: string, descendantFile: string
   ].join("\n");
 }
 
-function readTrackedPid(pidFile: string) {
-  const pid = Number.parseInt(fs.readFileSync(pidFile, "utf8").trim(), 10);
-  cleanupPids.add(pid);
-  return pid;
+// `echo $$ > file` creates the file before it writes the pid, so a file that
+// exists can still be empty. Reading it then gives NaN, and processExists(NaN)
+// never reports the process gone. Wait for the whole line instead.
+function readWrittenPid(pidFile: string) {
+  let text: string;
+  try {
+    text = fs.readFileSync(pidFile, "utf8");
+  } catch {
+    return null;
+  }
+  return /^\d+\n$/.test(text) ? Number.parseInt(text, 10) : null;
+}
+
+async function waitForTrackedPid(pidFile: string, timeoutMs = 4000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const pid = readWrittenPid(pidFile);
+    if (pid !== null) {
+      cleanupPids.add(pid);
+      return pid;
+    }
+    await wait(20);
+  }
+  throw new Error(`Timed out waiting for a pid in ${pidFile}`);
 }
 
 async function startRuntimeServerProcess(token: string | null = runtimeTestToken) {
@@ -272,12 +294,12 @@ describe("runtime exec", () => {
   it("kills and reports a command that exceeds its timeout", async () => {
     const pidFile = tempPidPath("timeout");
     const execution = handleExec(
-      { command: longRunningCommand(pidFile), timeout: 150 },
+      // Long enough for the shell to start and write its pid on a loaded runner.
+      { command: longRunningCommand(pidFile), timeout: 1000 },
       { killGraceMs: 30 },
     );
 
-    await waitUntil(() => fs.existsSync(pidFile));
-    const pid = readTrackedPid(pidFile);
+    const pid = await waitForTrackedPid(pidFile);
     await expect(execution).resolves.toMatchObject({ exitCode: 124, timedOut: true });
     await waitUntil(() => !processExists(pid));
   });
@@ -290,8 +312,7 @@ describe("runtime exec", () => {
       { signal: controller.signal, killGraceMs: 50 },
     );
 
-    await waitUntil(() => fs.existsSync(pidFile));
-    const pid = readTrackedPid(pidFile);
+    const pid = await waitForTrackedPid(pidFile);
     expect(processExists(pid)).toBe(true);
 
     controller.abort(new Error("grant revoked"));
@@ -328,9 +349,8 @@ describe("runtime exec", () => {
       { signal: controller.signal, killGraceMs: 75 },
     );
 
-    await waitUntil(() => fs.existsSync(groupFile) && fs.existsSync(descendantFile));
-    const groupLeaderPid = readTrackedPid(groupFile);
-    const descendantPid = readTrackedPid(descendantFile);
+    const groupLeaderPid = await waitForTrackedPid(groupFile);
+    const descendantPid = await waitForTrackedPid(descendantFile);
     expect(processExists(groupLeaderPid)).toBe(true);
     expect(processExists(descendantPid)).toBe(true);
 
@@ -345,14 +365,13 @@ describe("runtime exec", () => {
     const execution = handleExec(
       {
         command: termIgnoringDescendantCommand(groupFile, descendantFile),
-        timeout: 250,
+        timeout: 1000,
       },
       { killGraceMs: 75 },
     );
 
-    await waitUntil(() => fs.existsSync(groupFile) && fs.existsSync(descendantFile));
-    const groupLeaderPid = readTrackedPid(groupFile);
-    const descendantPid = readTrackedPid(descendantFile);
+    const groupLeaderPid = await waitForTrackedPid(groupFile);
+    const descendantPid = await waitForTrackedPid(descendantFile);
 
     await expect(execution).resolves.toMatchObject({ exitCode: 124, timedOut: true });
     await waitUntil(() => !processGroupExists(groupLeaderPid) && !processExists(descendantPid));
@@ -373,8 +392,7 @@ describe("runtime exec", () => {
       { command: longRunningCommand(targetFile), timeout: 10000 },
       { signal: controller.signal, killGraceMs: 30 },
     );
-    await waitUntil(() => fs.existsSync(targetFile));
-    const targetPid = readTrackedPid(targetFile);
+    const targetPid = await waitForTrackedPid(targetFile);
 
     controller.abort(new Error("grant revoked"));
     await expect(execution).resolves.toMatchObject({ exitCode: 130, aborted: true });
@@ -403,8 +421,7 @@ describe("runtime exec", () => {
       },
     );
 
-    await waitUntil(() => fs.existsSync(pidFile));
-    const pid = readTrackedPid(pidFile);
+    const pid = await waitForTrackedPid(pidFile);
     controller.abort(new Error("grant revoked"));
 
     await expect(execution).resolves.toMatchObject({
@@ -442,8 +459,7 @@ describe("runtime exec", () => {
       },
     );
 
-    await waitUntil(() => fs.existsSync(pidFile));
-    const pid = readTrackedPid(pidFile);
+    const pid = await waitForTrackedPid(pidFile);
     controller.abort(new Error("grant revoked"));
 
     const result = await execution;
@@ -480,8 +496,7 @@ describe("runtime exec", () => {
       }),
     );
 
-    await waitUntil(() => fs.existsSync(pidFile));
-    const pid = readTrackedPid(pidFile);
+    const pid = await waitForTrackedPid(pidFile);
     expect(processExists(pid)).toBe(true);
 
     request.destroy();
