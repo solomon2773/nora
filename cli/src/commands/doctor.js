@@ -36,5 +36,9 @@ async function run(args, flags) {
 
 module.exports = {
   describe: "Run a control-plane health check (admin)",
+  options: [
+    ["--json", "Print the report as JSON"],
+    ["--fresh", "Recompute the report instead of using a cached one"],
+  ],
   run,
 };

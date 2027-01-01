@@ -33,11 +33,17 @@ function action(name) {
   };
 }
 
-async function versions(args) {
+async function versions(args, flags = {}) {
   const id = args[0];
   if (!id) throw new Error("usage: nora agents versions <agent-id>");
   const rows = await api.get(`/api/agents/${id}/versions`);
+  if (flags.json) {
+    console.log(JSON.stringify(rows, null, 2));
+    return;
+  }
   table(rows, [
+    // `agents rollback` takes this id, not the version number.
+    { header: "ID", value: (r) => r.id },
     { header: "VERSION", value: (r) => `v${r.versionNumber}` },
     { header: "SOURCE", value: (r) => r.source },
     { header: "MESSAGE", value: (r) => r.message || "—" },
