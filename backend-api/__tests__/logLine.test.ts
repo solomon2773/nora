@@ -133,6 +133,25 @@ describe("normalizeGatewayLogLine", () => {
     }
   });
 
+  it("maps pino's numeric levels, for both streams", () => {
+    for (const [input, expected] of [
+      [10, "DEBUG"],
+      [20, "DEBUG"],
+      [30, "INFO"],
+      [40, "WARN"],
+      [50, "ERROR"],
+      [60, "ERROR"],
+    ]) {
+      expect(normalizeGatewayLogLine({ level: input, msg: "x" }, fixedCtx()).level).toBe(expected);
+      expect(inferLevel("x", { level: input })).toBe(expected);
+    }
+  });
+
+  it("does not guess at numbers outside pino's scale", () => {
+    expect(inferLevel("x", { level: 3 })).toBe("INFO");
+    expect(inferLevel("disk ERROR", { level: 3 })).toBe("ERROR");
+  });
+
   it("drops silent-level records", () => {
     const line = normalizeGatewayLogLine(
       { level: "silent", msg: "should not surface" },
