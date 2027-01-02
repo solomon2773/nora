@@ -4,11 +4,12 @@ All notable changes to Nora are documented here. Each entry summarizes the
 corresponding [GitHub release](https://github.com/solomon2773/nora/releases),
 which carries the full notes and verification details.
 
-## [v2.0.0](https://github.com/solomon2773/nora/releases/tag/v2.0.0) — unreleased
+## [v2.0.0](https://github.com/solomon2773/nora/releases/tag/v2.0.0) — 2027-01-02
 
 Nora no longer includes billing, and every limit is now optional. The Stripe integration that agents
-use is unchanged. Read the upgrade notes before updating: they cover what to cancel in Stripe and how
-to keep your current limits.
+use is unchanged. This release also carries nine contributions from @IshaanNene and a dependency refresh. Read
+the upgrade notes before updating: they cover what to cancel in Stripe and how to keep your current
+limits.
 
 ### Upgrade notes
 
@@ -40,12 +41,27 @@ The [upgrade guide](https://docs.norafleet.ai/guides/upgrades) has the full list
 - **Copies of an agent follow the current size limits.** A copy used to keep the size of its source.
 - **`PLATFORM_MODE=paas` is now called hosted mode** and only controls safety checks for instances
   that strangers can sign up to.
+- **Dependency refresh across all workspaces,** including Next.js 16.5, React 19.3.1, Express 5.3,
+  BullMQ 6.9, and OpenTelemetry 0.223. It clears the high advisories in `js-yaml` and `ws`.
+- **The admin Queue and Health pages are fully localized** in Spanish, French, and Simplified and
+  Traditional Chinese. Contributed by @IshaanNene (#531).
 
 ### Fixed
 
 - **A stopped command no longer counts as still running.** After Nora stopped a timed-out command in
   an agent, it could report that the command was not confirmed stopped, because the exited process
   had not been cleaned up by the system yet. Nora now checks whether the process is really running.
+- **Testing an alert rule only notifies that rule's channels.** A test used to reach every other
+  matching rule too. Contributed by @IshaanNene (#547).
+- **Budget alerts fire again after spending falls** and then rises past the threshold. Contributed by
+  @IshaanNene (#530).
+- **Workspace and fleet cost totals are rounded once,** so many small costs no longer disappear.
+  Contributed by @IshaanNene (#548).
+- **Updating a schedule checks its prompt,** so a schedule can no longer be saved in a state where
+  every run fails. Contributed by @IshaanNene (#549).
+- **CLI:** `agents start`, `stop`, `restart`, and `redeploy` work again, `monitoring tail` no longer
+  drops events, `agents versions` shows the ids that `rollback` needs, and `--help` prints help
+  instead of running the command. Contributed by @IshaanNene (#528, #529, #550, #551).
 
 ### Removed
 
