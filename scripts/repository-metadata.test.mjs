@@ -37,7 +37,7 @@ const STRIPE_ALLOWED = [
   /\.test\.[cm]?[jt]sx?$/,
 ];
 const BILLING_TERMS =
-  /stripe|BILLING_ENABLED|billingEnabled|\/billing\b|["'./]billing["']|checkout session|subscription plan|plan tier/i;
+  /stripe|BILLING_ENABLED|billingEnabled|\/billing\b|["'./]billing["']|checkout session|subscription plan|plan tier|paid feature/i;
 
 test("billing stays out of the platform", () => {
   const files = execFileSync("git", ["ls-files", "-z"], { cwd: repoRoot, encoding: "utf8" })

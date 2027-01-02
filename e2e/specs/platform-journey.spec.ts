@@ -229,7 +229,7 @@ test.describe("Complete platform journey", () => {
     await authenticatePage(page, settingsUser.token, "/app/settings");
     await expect(page.getByRole("heading", { name: /^settings$/i })).toBeVisible();
     await expect(page.getByText(settingsUser.email)).toBeVisible();
-    await expect(page.getByText(/resource limits/i)).toBeVisible();
+    await expect(page.getByRole("heading", { name: /^usage & limits$/i })).toBeVisible();
 
     const nextPassword = "SmokePassword456!";
     await page.getByPlaceholder("Enter current password").fill(settingsUser.password);

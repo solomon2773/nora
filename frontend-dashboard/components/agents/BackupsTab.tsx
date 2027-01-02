@@ -231,8 +231,8 @@ export default function BackupsTab({ agentId }) {
 
         {!enabled ? (
           <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">
-            Stored managed backups are a paid feature on this installation. Use the Files tab export
-            for a manual download.
+            <p>Managed backups are turned off for your account. Contact your administrator.</p>
+            <p>Use the Files tab export for a manual download.</p>
           </div>
         ) : null}
       </section>
