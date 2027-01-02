@@ -259,9 +259,14 @@ async function revokeInvitation(invitationId, workspaceId) {
  * token and state. Membership and invitation status are separate writes, so a
  * later failure can leave the membership applied before acceptance is recorded.
  *
+ * An invitation only ever adds a member. Someone who already belongs to the
+ * workspace keeps their current role: the invitation may predate a promotion
+ * or demotion, and applying it would undo that, or even demote the last owner,
+ * which `updateMemberRole` refuses to do.
+ *
  * @param {string} rawToken - Raw invitation token presented by the user.
  * @param {string} userId - Authenticated user accepting the invitation.
- * @returns {Promise<Object>} Joined workspace id and assigned role.
+ * @returns {Promise<Object>} Joined workspace id and the member's actual role.
  */
 async function acceptInvitation(rawToken, userId) {
   const token = String(rawToken || "").trim();
@@ -310,12 +315,21 @@ async function acceptInvitation(rawToken, userId) {
     throw error;
   }
 
-  await db.query(
+  const inserted = await db.query(
     `INSERT INTO workspace_members (workspace_id, user_id, role, invited_by)
      SELECT $1, $2, $3, invited_by FROM workspace_invitations WHERE id = $4
-     ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = EXCLUDED.role`,
+     ON CONFLICT (workspace_id, user_id) DO NOTHING
+     RETURNING role`,
     [invite.workspace_id, userId, invite.role, invite.id],
   );
+  let role = inserted.rows[0]?.role;
+  if (!role) {
+    const existing = await db.query(
+      "SELECT role FROM workspace_members WHERE workspace_id = $1 AND user_id = $2",
+      [invite.workspace_id, userId],
+    );
+    role = existing.rows[0]?.role || invite.role;
+  }
   await db.query(
     `UPDATE workspace_invitations
         SET status = 'accepted',
@@ -325,7 +339,7 @@ async function acceptInvitation(rawToken, userId) {
     [invite.id, userId],
   );
 
-  return { workspaceId: invite.workspace_id, role: invite.role };
+  return { workspaceId: invite.workspace_id, role };
 }
 
 module.exports = {
