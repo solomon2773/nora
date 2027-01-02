@@ -15,7 +15,7 @@
     "@tailwindcss/postcss": "^4.3.5",
     "autoprefixer": "^10.7.1",
     "clsx": "^2.1.0",
-    "lucide-react": "^1.96.0",
+    "lucide-react": "^1.97.0",
     "next": "^16.5.3",
     "png-to-ico": "^3.0.2",
     "postcss": "^8.5.35",
@@ -33,7 +33,7 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "tsx": "^4.23.16",
+    "tsx": "^4.23.18",
     "typescript": "^6.0.3"
   }
 }
