@@ -215,6 +215,104 @@ describe("streamLogExport", () => {
     ).rejects.toMatchObject({ statusCode: 403, code: "wrong_workspace" });
   });
 
+  describe("with a fixed window", () => {
+    const WINDOW = { from: "2026-01-01T00:00:00.000Z", to: "2026-01-01T01:00:00.000Z" };
+    const at = (minute) => `2026-01-01T00:${String(minute).padStart(2, "0")}:00.000Z`;
+    const segment = (id, stream, minutes) => ({
+      row: row({ id, stream, ts_from: at(minutes[0]), ts_to: at(minutes.at(-1)) }),
+      lines: minutes.map((m, ord) => line({ ts: at(m), stream, ord, message: `${stream}@${m}` })),
+    });
+    const depsFor = (segments) =>
+      makeDeps({
+        rows: segments.map((s) => s.row),
+        linesByKey: Object.fromEntries(segments.map((s) => [s.row.storage_key, s.lines])),
+      });
+    const run = async (deps, params = {}) => {
+      const res = fakeResponse();
+      await streamLogExport(
+        { agentId: "agent-1", ...WINDOW, ...params },
+        { id: "user-1" },
+        res,
+        deps,
+      );
+      return res;
+    };
+    const parse = (res) =>
+      res
+        .text()
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => JSON.parse(l));
+
+    it("leaves out stored lines outside the requested range", async () => {
+      const res = await run(depsFor([segment("a", "runtime", [0, 5, 14])]), {
+        from: at(4),
+        to: at(6),
+      });
+      expect(parse(res).map((l) => l.message)).toEqual(["runtime@5"]);
+    });
+
+    it("stays chronological when the two streams' segments overlap", async () => {
+      const deps = depsFor([
+        segment("g1", "gateway", [5, 6]),
+        segment("g2", "gateway", [8, 9]),
+        segment("r1", "runtime", [0, 14]), // starts first, ends last
+      ]);
+      deps.fetchConcurrency = 1;
+      expect(parse(await run(deps)).map((l) => l.message)).toEqual([
+        "runtime@0",
+        "gateway@5",
+        "gateway@6",
+        "gateway@8",
+        "gateway@9",
+        "runtime@14",
+      ]);
+    });
+
+    it("skips an unreadable segment and marks where its lines are missing", async () => {
+      const deps = depsFor([
+        segment("a", "runtime", [1, 2]),
+        segment("bad", "gateway", [10, 20]),
+        segment("c", "runtime", [30, 31]),
+      ]);
+      deps.fetchConcurrency = 1;
+      deps.logger = { warn: jest.fn() };
+      const readable = deps.fetchSegmentLines;
+      deps.fetchSegmentLines = jest.fn(async (r) => {
+        if (r.id === "bad") throw new Error("unknown encryption key id");
+        return readable(r);
+      });
+
+      const res = await run(deps);
+      const lines = parse(res);
+      expect(lines.map((l) => l.ts)).toEqual([at(1), at(2), at(10), at(30), at(31)]);
+      expect(lines[2]).toMatchObject({ level: "WARN", stream: "gateway" });
+      expect(lines[2].message).toContain(`from ${at(10)} to ${at(20)} could not be read`);
+      expect(res.end).toHaveBeenCalledTimes(1);
+    });
+
+    it("fails before writing anything when no segment can be read", async () => {
+      const deps = depsFor([segment("a", "runtime", [1]), segment("b", "runtime", [2])]);
+      deps.fetchConcurrency = 1;
+      deps.logger = { warn: jest.fn() };
+      deps.fetchSegmentLines = jest.fn(async () => {
+        throw new Error("AccessDenied");
+      });
+      const res = fakeResponse();
+      await expect(
+        streamLogExport({ agentId: "agent-1", ...WINDOW }, { id: "user-1" }, res, deps),
+      ).rejects.toThrow("AccessDenied");
+      expect(res.chunks).toHaveLength(0);
+      expect(res.headers).toEqual({});
+    });
+
+    it("an empty CSV export still has its header row", async () => {
+      const res = await run(depsFor([]), { format: "csv" });
+      expect(res.text()).toMatch(/^ts,observed_ts,.*\r\n$/);
+      expect(res.headers["Content-Type"]).toContain("text/csv");
+    });
+  });
+
   it("streams incrementally: res.write is called before the whole export completes fetching", async () => {
     const rows = [
       row({ id: "a", ts_from: "2026-01-01T00:00:00.000Z", ts_to: "2026-01-01T00:15:00.000Z" }),
@@ -295,8 +393,7 @@ describe("streamLogExport recency gap", () => {
     // The whole point of row 2: this line exists nowhere in storage yet.
     expect(exported.map((l) => l.message)).toContain("very recent");
 
-    // searchLogs closes the recency gap only for its newest-first first page,
-    // so parity is asserted against that shape reversed into export's
+    // searchLogs closes the recency gap only for newest-first queries, so parity is asserted against that shape reversed into export's
     // chronological order — not against an ascending search, which never
     // consults the buffer at all.
     const searchResult = await searchLogs(

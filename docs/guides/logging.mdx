@@ -285,7 +285,9 @@ GET /api/logs/search?agentId=<id>&from=...&to=...&q=timeout&limit=200
 GET /api/logs/export?agentId=<id>&from=...&to=...&format=csv
 ```
 
-Both accept the same filters as the dashboard (`streams`, `levels`, `q`). Export returns NDJSON (default) or CSV and requires a `from` / `to` range.
+Both accept the same filters as the dashboard (`streams`, `levels`, `q`). `q` matches the message text and is case-sensitive. Only lines inside the `from` / `to` range are returned, and an invalid timestamp is rejected with a `400`. Export returns NDJSON (default) or CSV and requires a `from` / `to` range.
+
+Search returns one page at a time (200 lines by default, 1000 at most). When the response has a `nextCursor`, pass it back as `cursor` with the same filters to get the next page; `null` means there are no more lines.
 
 ## Troubleshooting
 
@@ -305,6 +307,13 @@ Both accept the same filters as the dashboard (`streams`, `levels`, `q`). Export
 <Accordion title="Search says recent lines are unavailable">
   `worker-provisioner` couldn't be reached, so the last few minutes of not-yet-stored logs are
   missing. Stored logs are still returned. Check that the worker is running.
+</Accordion>
+
+<Accordion title="Some stored logs could not be read">
+  The log encryption key changed, or stored files are missing (for example after restoring a
+  backup). Search and traces return everything else and report how many stored segments were
+  skipped. An export has a `WARN` line starting with `[nora]` at each gap, saying which period is
+  missing.
 </Accordion>
 
 <Accordion title="Gateway logs paused for an agent">
