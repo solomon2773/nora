@@ -61,9 +61,22 @@ const GATEWAY_LEVEL_MAP = {
   trace: "DEBUG",
 };
 
+// Pino and Bunyan write `level` as a number by default. Only their exact
+// values are mapped: other loggers number levels differently (syslog's 3 is an
+// error), so an unknown number stays unrecognized rather than being guessed.
+const NUMERIC_LEVEL_MAP = {
+  10: "DEBUG",
+  20: "DEBUG",
+  30: "INFO",
+  40: "WARN",
+  50: "ERROR",
+  60: "ERROR",
+};
+
 /**
  * Map a level name (OpenClaw/pino vocabulary, or a generic structured log's
- * own `level` field) onto Nora's ERROR/WARN/INFO/DEBUG vocabulary.
+ * own `level` field) or a numeric pino level onto Nora's
+ * ERROR/WARN/INFO/DEBUG vocabulary.
  *
  * Returns:
  *   - a Nora level string when the name is recognized and should surface
@@ -71,6 +84,7 @@ const GATEWAY_LEVEL_MAP = {
  *   - `undefined` when the name is not recognized at all
  */
 function mapLevelName(name) {
+  if (typeof name === "number") return NUMERIC_LEVEL_MAP[name];
   if (typeof name !== "string") return undefined;
   const key = name.trim().toLowerCase();
   if (!Object.prototype.hasOwnProperty.call(GATEWAY_LEVEL_MAP, key)) return undefined;
@@ -85,7 +99,7 @@ function nowIso(ctx) {
 /**
  * Infer a Nora log level for one line.
  *
- * Structured-first: if `parsed` is a JSON object with a string `level`
+ * Structured-first: if `parsed` is a JSON object with a recognized `level`
  * field, that field wins (mapped through the same vocabulary as the
  * gateway stream, since structured container output commonly uses the
  * same pino-style names). Falls back to a heuristic only when the line is
