@@ -93,6 +93,9 @@
 //       ...
 //     ],  // sorted chronologically ascending (ts, falling back to
 //         // observed_ts, per logSearch's effectiveTs/compareLines)
+//     unreadableSegments?: number,  // present only when stored segments in
+//         // the window could not be read, so correlatedLogs may be
+//         // incomplete (same field as GET /logs/search)
 //   }
 //
 // ── Correlation rule ──────────────────────────────────────────
@@ -324,7 +327,9 @@ function buildSpanTree(spanRows) {
  * @param {Array<Object>} spanRows - rows shaped like `agent_spans` (as
  *   returned by the SQL in `getTraceDetail`).
  * @param {Object} [deps] - dependency injection for tests; `db`,
- *   `selectCandidateSegments`, `fetchSegmentLines`, `keyRing`.
+ *   `selectCandidateSegments`, `fetchSegmentLines`, `keyRing`, and
+ *   `readState`, which the caller can pass to learn how many segments were
+ *   skipped as unreadable.
  * @returns {Promise<Array<Object>>} correlated log lines, each the parsed
  *   line plus `inTrace`/`category` (see module header), sorted ascending.
  */
@@ -356,9 +361,17 @@ async function correlatedLogsForTrace(spanRows, deps = {}) {
     { db },
   );
 
+  // A segment that cannot be read costs its own lines, not the whole trace.
+  const readState = deps.readState || logSearch.newReadState();
   const fetched = await Promise.all(
     candidateRows.map((row) =>
-      fetchFn(row, { keyRing: deps.keyRing, dispatcher: deps.dispatcher }),
+      logSearch.fetchSegmentLinesOrSkip(
+        fetchFn,
+        row,
+        { keyRing: deps.keyRing, dispatcher: deps.dispatcher },
+        readState,
+        deps.logger || console,
+      ),
     ),
   );
 
@@ -432,14 +445,16 @@ async function listTraces(params, actor, deps = {}) {
   const actualWorkspaceId = await resolveWorkspaceIdFn(agentId, { db });
   const settings = await resolveSettingsFn({ db });
 
+  const from = logSearch.parseTimeParam(params.from, "from");
+  const to = logSearch.parseTimeParam(params.to, "to");
   const conditions = ["agent_id = $1"];
   const values = [agentId];
-  if (params.from) {
-    values.push(new Date(params.from).toISOString());
+  if (from) {
+    values.push(from.toISOString());
     conditions.push(`started_at >= $${values.length}`);
   }
-  if (params.to) {
-    values.push(new Date(params.to).toISOString());
+  if (to) {
+    values.push(to.toISOString());
     conditions.push(`started_at <= $${values.length}`);
   }
   const result = await db.query(
@@ -512,9 +527,15 @@ async function getTraceDetail(traceId, actor, params = {}, deps = {}) {
 
   const trace = summarizeTrace(spanRows);
   const spans = buildSpanTree(spanRows);
-  const correlatedLogs = await correlatedLogsFn(spanRows, deps);
+  const readState = logSearch.newReadState();
+  const correlatedLogs = await correlatedLogsFn(spanRows, { ...deps, readState });
 
-  return { trace, spans, correlatedLogs };
+  return {
+    trace,
+    spans,
+    correlatedLogs,
+    ...(readState.unreadable > 0 ? { unreadableSegments: readState.unreadable } : {}),
+  };
 }
 
 module.exports = {

@@ -107,6 +107,39 @@ function compareLines(a, b, order = "desc") {
   return oa - ob;
 }
 
+/**
+ * Is the line inside the requested window? Segments are pruned by overlap, so
+ * a segment that straddles `from` or `to` also holds lines outside it; every
+ * line has to be checked, not just its segment.
+ */
+function isWithinRange(line, fromMs, toMs) {
+  const tsMs = new Date(effectiveTs(line)).getTime();
+  if (Number.isFinite(fromMs) && tsMs < fromMs) return false;
+  if (Number.isFinite(toMs) && tsMs > toMs) return false;
+  return true;
+}
+
+function messageMatches(line, q) {
+  return String(line.message ?? "").includes(q);
+}
+
+/**
+ * Parses a caller-supplied `from`/`to`. Returns null when absent and rejects
+ * an unparseable value with a 400, instead of letting `toISOString()` throw a
+ * RangeError later and surface as a 500.
+ */
+function parseTimeParam(value, name) {
+  if (value === undefined || value === null || value === "") return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    const error = new Error(`'${name}' must be a valid timestamp`);
+    error.statusCode = 400;
+    error.code = "invalid_time_range";
+    throw error;
+  }
+  return date;
+}
+
 // ── Cursor encode/decode ───────────────────────
 //
 // Encodes `(ts, stream, ord)` — never an offset. An offset over a merged
@@ -123,7 +156,12 @@ function encodeCursor(line) {
 function decodeCursor(str) {
   try {
     const parsed = JSON.parse(Buffer.from(str, "base64url").toString("utf8"));
-    if (!parsed || typeof parsed.ts !== "string" || typeof parsed.stream !== "string") {
+    if (
+      !parsed ||
+      typeof parsed.ts !== "string" ||
+      Number.isNaN(new Date(parsed.ts).getTime()) ||
+      typeof parsed.stream !== "string"
+    ) {
       throw new Error("malformed cursor");
     }
     return parsed;
@@ -207,9 +245,9 @@ function lruSet(map, key, value, max) {
  *
  * @param {Object} row - a `log_segments` row (from `selectCandidateSegments`).
  * @param {Object} [opts]
- * @param {string} [opts.q] - text filter; matched with Buffer.indexOf over
- * the raw decompressed bytes before parsing (the "prefilter"), then
- *   re-checked per-line so only matching lines are returned.
+ * @param {string} [opts.q] - message text filter; matched with
+ *   Buffer.indexOf over the raw decompressed bytes before parsing (the
+ *   "prefilter"), then re-checked against each parsed line's `message`.
  * @param {string[]} [opts.levels] - level filter, applied post-parse.
  * @param {Object} [opts.keyRing] - decryption key ring; defaults to parsing
  *   NORA_LOG_ENCRYPTION_KEY once per call site (callers should pass one in
@@ -250,11 +288,12 @@ async function fetchSegmentLines(row, opts = {}) {
 
   // Prefilter before parse: a whole-segment miss on `q` skips
   // JSON-parsing entirely — this is the expensive part (~1.8ms/segment)
-  // this guard exists to avoid paying on every miss.
-  if (q) {
-    if (uncompressed.indexOf(Buffer.from(q, "utf8")) === -1) {
-      return [];
-    }
+  // this guard exists to avoid paying on every miss. The stored bytes are
+  // JSON, so the needle is `q` as JSON writes it inside a string: a quote or
+  // backslash in `q` is escaped there and would never match unescaped.
+  const needle = q ? JSON.stringify(q).slice(1, -1) : null;
+  if (needle && uncompressed.indexOf(Buffer.from(needle, "utf8")) === -1) {
+    return [];
   }
 
   const text = uncompressed.toString("utf8");
@@ -262,7 +301,7 @@ async function fetchSegmentLines(row, opts = {}) {
   const lines = [];
   for (const rawLine of text.split("\n")) {
     if (!rawLine) continue;
-    if (q && !rawLine.includes(q)) continue;
+    if (needle && !rawLine.includes(needle)) continue;
     let parsed;
     try {
       parsed = JSON.parse(rawLine);
@@ -270,6 +309,8 @@ async function fetchSegmentLines(row, opts = {}) {
       continue;
     }
     if (levelSet && !levelSet.has(parsed.level)) continue;
+    // The raw match above can also land on a field name, stream or level.
+    if (q && !messageMatches(parsed, q)) continue;
     lines.push({ ...parsed, agentId: row.agent_id, workspaceId: row.workspace_id ?? null });
   }
   return lines;
@@ -319,6 +360,32 @@ async function selectCandidateSegments({ agentId, streams, from, to }, deps = {}
                 ORDER BY ts_to DESC`;
   const result = await db.query(sql, values);
   return result.rows;
+}
+
+/**
+ * Oldest-first order for a chronological read. Sorts on `ts_from` rather than
+ * reversing the `ts_to DESC` rows: segments of the two streams overlap, so the
+ * two orders differ, and the "nothing still to come is older than the next
+ * row's ts_from" boundary checks are only true when rows ascend by `ts_from`.
+ */
+function oldestFirst(rows) {
+  return rows.slice().sort((a, b) => new Date(a.ts_from).getTime() - new Date(b.ts_from).getTime());
+}
+
+/**
+ * Narrows the window a continuation page has to read to the cursor's side of
+ * it. Padded by a second because it only decides which segments to fetch; the
+ * exact cut is made per line by `isAfterCursor`.
+ */
+function narrowRangeToCursor({ from, to }, cursor, order) {
+  if (!cursor) return { from, to };
+  const cursorMs = new Date(cursor.ts).getTime();
+  if (order === "desc") {
+    const latest = new Date(cursorMs + 1000);
+    return { from, to: to && to < latest ? to : latest };
+  }
+  const earliest = new Date(cursorMs - 1000);
+  return { from: from && from > earliest ? from : earliest, to };
 }
 
 // ── Workspace scoping ────────────────────────────────
@@ -464,7 +531,10 @@ async function readBufferSnapshots({ agentId, streams, to }, deps = {}) {
     try {
       const snapshot = await fetchBuffer(agentId, stream, deps);
       if (snapshot && Array.isArray(snapshot.lines) && snapshot.lines.length) {
-        snapshots.set(stream, snapshot.lines);
+        // Buffered lines have no `ord` until they are flushed. Give them the
+        // one the flush will, so a page boundary between two lines with the
+        // same timestamp has a position the cursor can name.
+        snapshots.set(stream, segmentWriterModule.assignOrd(snapshot.lines));
       }
     } catch {
       warning = RECENT_LINES_UNAVAILABLE;
@@ -481,17 +551,12 @@ async function readBufferSnapshots({ agentId, streams, to }, deps = {}) {
  * Buffer lines arrive from worker-provisioner as already-parsed objects,
  * bypassing `fetchSegmentLines` entirely — so without this they were the
  * only lines in a result that no filter was ever applied to. `q` is matched
- * against the serialized line rather than `message` alone, mirroring
- * `fetchSegmentLines`'s `rawLine.includes(q)` over the raw NDJSON text so a
- * match on any field behaves identically for buffered and stored lines.
+ * against `message`, exactly as `fetchSegmentLines` does.
  */
 function lineMatchesFilters(line, { q, levelSet, fromMs, toMs }) {
   if (levelSet && !levelSet.has(line.level)) return false;
-  if (q && !JSON.stringify(line).includes(q)) return false;
-  const tsMs = new Date(effectiveTs(line)).getTime();
-  if (Number.isFinite(fromMs) && tsMs < fromMs) return false;
-  if (Number.isFinite(toMs) && tsMs > toMs) return false;
-  return true;
+  if (q && !messageMatches(line, q)) return false;
+  return isWithinRange(line, fromMs, toMs);
 }
 
 /**
@@ -527,6 +592,34 @@ function admitRecencyGapLines(snapshots, newestTsToByStream, agentId, filters = 
   return admitted;
 }
 
+/**
+ * Stands in for a segment an export had to skip. By the time a bad segment is
+ * reached the headers are long gone, so without this the file would simply
+ * have a hole in it. Shaped like any other line so NDJSON and CSV readers need
+ * no special case.
+ */
+function unreadableSegmentLine(row, from) {
+  const startMs = Math.max(new Date(row.ts_from).getTime(), from.getTime());
+  const start = new Date(startMs).toISOString();
+  const end = new Date(row.ts_to).toISOString();
+  return {
+    ts: start,
+    observed_ts: new Date().toISOString(),
+    ts_source: "collector",
+    stream: row.stream,
+    level: "WARN",
+    message:
+      `[nora] Stored ${row.stream} logs from ${start} to ${end} could not be read ` +
+      "and are missing from this export.",
+    trace_id: null,
+    span_id: null,
+    session_id: null,
+    channel: null,
+    agentId: row.agent_id,
+    workspaceId: row.workspace_id ?? null,
+  };
+}
+
 // ── searchLogs orchestration ─────────────────
 
 function clampLimit(rawLimit) {
@@ -552,6 +645,10 @@ function notFoundAgentError() {
   return error;
 }
 
+function newReadState() {
+  return { readable: 0, unreadable: 0, firstError: null, skippedRows: new Set() };
+}
+
 /**
  * Reads one segment for a search, tolerating a segment that cannot be read —
  * a lost or replaced encryption key, a missing object (a restored backup keeps
@@ -566,6 +663,7 @@ async function fetchSegmentLinesOrSkip(fetchFn, row, opts, state, logger) {
     return lines;
   } catch (error) {
     state.unreadable += 1;
+    state.skippedRows.add(row);
     if (!state.firstError) state.firstError = error;
     logger.warn?.(
       `[logSearch] skipping unreadable segment ${row.id} (${row.storage_key}): ${error.message}`,
@@ -609,8 +707,8 @@ async function searchLogs(params, actor, deps = {}) {
 
   const streams = normalizeStreams(params.streams);
   const levels = normalizeLevels(params.levels);
-  const from = params.from ? new Date(params.from) : null;
-  const to = params.to ? new Date(params.to) : null;
+  const from = parseTimeParam(params.from, "from");
+  const to = parseTimeParam(params.to, "to");
   const limit = clampLimit(params.limit);
   const cursor = params.cursor ? decodeCursor(params.cursor) : null;
   const order = params.order === "asc" ? "asc" : "desc";
@@ -621,30 +719,34 @@ async function searchLogs(params, actor, deps = {}) {
   // Step 1: read the live buffer BEFORE pruning/fetching storage —
   // see `readBufferSnapshots`'s comment for why this ordering (not the
   // reverse) is what makes the flush-in-the-middle race a detectable
-  // duplicate instead of a silent gap. Only meaningful for the "give me the
-  // latest" shape of query — newest-first, first page (no cursor yet). A
-  // paginated continuation or an explicitly ascending/historical query has
-  // already established its window; re-consulting the buffer there would be
-  // wasted work and risks a duplicate the "storage wins" rule can't fully
-  // prevent once a cursor is already anchored mid-buffer.
-  const wantsRecencyGap = order === "desc" && !cursor;
+  // duplicate instead of a silent gap. Only meaningful for a newest-first
+  // query; an explicitly ascending one reads storage only. Continuation pages
+  // need it too: the buffer can hold more lines than one page, and the ones
+  // that did not fit exist nowhere else yet. Once paging has moved past the
+  // oldest possible open buffer, the narrowed `to` makes this skip the call.
+  const pageRange = narrowRangeToCursor({ from, to }, cursor, order);
+  const wantsRecencyGap = order === "desc";
   const bufferRead = wantsRecencyGap
-    ? await readBufferSnapshots({ agentId, streams, to }, deps)
+    ? await readBufferSnapshots({ agentId, streams, to: pageRange.to }, deps)
     : { snapshots: new Map(), warning: null };
 
   const selectFn = deps.selectCandidateSegments || selectCandidateSegments;
-  const rowsDesc = await selectFn({ agentId, streams, from, to }, { db });
+  const rowsDesc = await selectFn(
+    { agentId, streams, from: pageRange.from, to: pageRange.to },
+    { db },
+  );
   // Rows already come back ts_to DESC (the newest-first default
   // ordering this early-termination scheme optimizes for). An ascending
-  // query reverses the (cheap — index rows only) array rather than
-  // re-querying, and is the documented slow path with no early termination
-  // benefit — see the plan's Search Performance Model.
-  const orderedRows = order === "asc" ? rowsDesc.slice().reverse() : rowsDesc;
+  // query re-sorts the (cheap — index rows only) array rather than
+  // re-querying.
+  const orderedRows = order === "asc" ? oldestFirst(rowsDesc) : rowsDesc;
+  const fromMs = from ? from.getTime() : NaN;
+  const toMs = to ? to.getTime() : NaN;
 
   const fetchFn = deps.fetchSegmentLines || fetchSegmentLines;
   const collected = [];
   const newestTsToByStream = new Map();
-  const readState = { readable: 0, unreadable: 0, firstError: null };
+  const readState = newReadState();
   let index = 0;
 
   while (index < orderedRows.length) {
@@ -675,7 +777,14 @@ async function searchLogs(params, actor, deps = {}) {
       if (!current || new Date(row.ts_to).getTime() > new Date(current).getTime()) {
         newestTsToByStream.set(row.stream, row.ts_to);
       }
-      collected.push(...results[i]);
+      // Keep only lines this page may return. Lines outside the window or on
+      // earlier pages would otherwise count towards `limit` below and stop the
+      // read before it reached anything new.
+      for (const line of results[i]) {
+        if (isWithinRange(line, fromMs, toMs) && isAfterCursor(line, cursor, order)) {
+          collected.push(line);
+        }
+      }
     });
 
     if (collected.length >= limit) {
@@ -684,10 +793,11 @@ async function searchLogs(params, actor, deps = {}) {
       const boundaryTs = order === "desc" ? boundaryRow.ts_to : boundaryRow.ts_from;
       const sorted = collected.slice().sort((a, b) => compareLines(a, b, order));
       const nthTs = effectiveTs(sorted[limit - 1]);
+      // Strict: an unread line with the same timestamp could still sort first.
       const done =
         order === "desc"
-          ? new Date(nthTs).getTime() >= new Date(boundaryTs).getTime()
-          : new Date(nthTs).getTime() <= new Date(boundaryTs).getTime();
+          ? new Date(nthTs).getTime() > new Date(boundaryTs).getTime()
+          : new Date(nthTs).getTime() < new Date(boundaryTs).getTime();
       if (done) break;
     }
   }
@@ -709,7 +819,9 @@ async function searchLogs(params, actor, deps = {}) {
   // Some segments unreadable is a degraded result; every segment unreadable is
   // far more likely a global problem (storage credentials, storage down), so
   // fail loudly rather than return an empty page that looks like "no logs".
-  if (readState.unreadable > 0 && readState.readable === 0) throw readState.firstError;
+  // Not on a continuation page: it reads only the segments the cursor has left,
+  // so a few bad ones at the end are not global, and are reported below.
+  if (!cursor && readState.unreadable > 0 && readState.readable === 0) throw readState.firstError;
   const warning = bufferRead.warning;
 
   const merged = mergeSegments(collected, limit, cursor, order);
@@ -814,8 +926,8 @@ function resolveExportFormat(params = {}) {
  * Incremental-but-correct ordering: lines are held in a small pending
  * buffer only until a "safe boundary" is known — the ts_from of the next
  * not-yet-fetched candidate segment (rows are walked in ascending ts_from
- * order for export). Any pending line at or before that boundary can never
- * be superseded by anything still to come, so it is safe to sort and flush.
+ * order for export). Any pending line before that boundary can never be
+ * superseded by anything still to come, so it is safe to sort and flush.
  * This is the same partitioned-merge idea `searchLogs`'s early-termination
  * boundary check uses, applied to guarantee full-range ordering instead of
  * to cut a fetch short — it is what keeps memory bounded to "segments
@@ -867,24 +979,34 @@ async function streamLogExport(params, actor, res, deps = {}) {
 
   const selectFn = deps.selectCandidateSegments || selectCandidateSegments;
   const rowsDesc = await selectFn({ agentId, streams, from, to }, { db });
-  const orderedRows = rowsDesc.slice().reverse(); // ascending ts_from for a chronological export
+  const orderedRows = oldestFirst(rowsDesc);
 
   const fetchFn = deps.fetchSegmentLines || fetchSegmentLines;
 
-  const filename = exportFilename(format);
-  res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-  res.setHeader(
-    "Content-Type",
-    format === "csv" ? "text/csv; charset=utf-8" : "application/x-ndjson; charset=utf-8",
-  );
-  // A stream has no envelope to carry `searchLogs`'s `warning` field, so the
-  // degraded-worker signal goes in a header instead — set here, before any
-  // body byte is written, since headers are unsettable once streaming starts.
-  if (bufferRead.warning) {
-    res.setHeader("X-Nora-Log-Warning", bufferRead.warning);
-  }
+  // Headers wait for the first body byte, so an export that turns out to have
+  // nothing readable can still fail with an ordinary JSON error.
+  let started = false;
+  const startResponse = () => {
+    if (started) return;
+    started = true;
+    const filename = exportFilename(format);
+    res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader(
+      "Content-Type",
+      format === "csv" ? "text/csv; charset=utf-8" : "application/x-ndjson; charset=utf-8",
+    );
+    // A stream has no envelope to carry `searchLogs`'s `warning` field, so the
+    // degraded-worker signal goes in a header instead.
+    if (bufferRead.warning) {
+      res.setHeader("X-Nora-Log-Warning", bufferRead.warning);
+    }
+    if (format === "csv") {
+      res.write(CSV_HEADER + "\r\n");
+    }
+  };
 
   const writeLine = (line) => {
+    startResponse();
     if (format === "csv") {
       res.write(csvRow(line) + "\r\n");
     } else {
@@ -892,39 +1014,53 @@ async function streamLogExport(params, actor, res, deps = {}) {
     }
   };
 
-  if (format === "csv") {
-    res.write(CSV_HEADER + "\r\n");
-  }
-
   let pending = [];
   let index = 0;
   const newestTsToByStream = new Map();
+  const readState = newReadState();
   while (index < orderedRows.length) {
     const wave = orderedRows.slice(index, index + concurrency);
     index += wave.length;
 
     const results = await Promise.all(
-      wave.map((row) => fetchFn(row, { q: params.q, levels, keyRing, dispatcher })),
+      wave.map((row) =>
+        fetchSegmentLinesOrSkip(
+          fetchFn,
+          row,
+          { q: params.q, levels, keyRing, dispatcher },
+          readState,
+          deps.logger || console,
+        ),
+      ),
     );
     wave.forEach((row, i) => {
       const current = newestTsToByStream.get(row.stream);
       if (!current || new Date(row.ts_to).getTime() > new Date(current).getTime()) {
         newestTsToByStream.set(row.stream, row.ts_to);
       }
-      pending.push(...results[i]);
+      for (const line of results[i]) {
+        if (isWithinRange(line, from.getTime(), to.getTime())) pending.push(line);
+      }
+      if (readState.skippedRows.has(row)) pending.push(unreadableSegmentLine(row, from));
     });
     pending.sort((a, b) => compareLines(a, b, "asc"));
 
     const boundaryRow = orderedRows[index];
     if (!boundaryRow) break; // No more candidates — the tail flush below handles what's pending.
+    if (readState.readable === 0) continue; // Nothing readable yet — see the all-unreadable check.
     const boundaryTs = boundaryRow.ts_from;
     const safeCount = pending.findIndex(
-      (line) => new Date(effectiveTs(line)).getTime() > new Date(boundaryTs).getTime(),
+      (line) => new Date(effectiveTs(line)).getTime() >= new Date(boundaryTs).getTime(),
     );
     const splitAt = safeCount === -1 ? pending.length : safeCount;
     for (let i = 0; i < splitAt; i++) writeLine(pending[i]);
     pending = pending.slice(splitAt);
   }
+
+  // Same rule as `searchLogs`: nothing readable at all points at a global
+  // problem, so fail rather than hand over a file with no logs in it. No byte
+  // has been written yet in that case.
+  if (readState.unreadable > 0 && readState.readable === 0) throw readState.firstError;
 
   // Recency gap, step 2 — admit only buffer lines strictly newer than the
   // newest segment ACTUALLY READ per stream, so a line caught by both the
@@ -942,6 +1078,7 @@ async function streamLogExport(params, actor, res, deps = {}) {
   const tail = pending.concat(admitted).sort((a, b) => compareLines(a, b, "asc"));
   for (const line of tail) writeLine(line);
 
+  startResponse(); // An empty export still needs its headers (and CSV header row).
   res.end();
 }
 
@@ -1011,6 +1148,9 @@ module.exports = {
   encodeCursor,
   decodeCursor,
   fetchSegmentLines,
+  fetchSegmentLinesOrSkip,
+  newReadState,
+  parseTimeParam,
   streamLogExport,
   assertExportRangeWithinCap,
   exportFilename,

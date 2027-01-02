@@ -209,6 +209,36 @@ describe("fetchSegmentLines", () => {
     expect(result[0].message).toContain("needle");
   });
 
+  describe("q matches message text", () => {
+    const stored = [
+      line({ message: 'failed to open "config.json"' }),
+      line({ message: "path C:\\logs\tmissing" }),
+      line({ message: "all good" }),
+    ];
+    const search = async (q) =>
+      (
+        await fetchSegmentLines(row({ id: "q-text" }), {
+          q,
+          storageConfigForSegmentFn: async () => ({}),
+          getStorageObjectFn: async () => Buffer.alloc(0),
+          decryptSegmentFn: () => buildEncodedSegment(stored),
+          keyRing: {},
+          cache: new Map(),
+        })
+      ).map((l) => l.message);
+
+    it("finds text containing characters JSON escapes", async () => {
+      expect(await search('open "config')).toEqual([stored[0].message]);
+      expect(await search("C:\\logs\tmiss")).toEqual([stored[1].message]);
+    });
+
+    it("does not match field names, streams or levels", async () => {
+      expect(await search("observed_ts")).toEqual([]);
+      expect(await search("runtime")).toEqual([]);
+      expect(await search("INFO")).toEqual([]);
+    });
+  });
+
   it("respects a decoded-segment cache keyed by storage_key (immutable segments)", async () => {
     const compressed = buildEncodedSegment([line({ message: "cached" })]);
     const getStorageObjectFn = jest.fn(async () => Buffer.alloc(0));
@@ -300,6 +330,92 @@ describe("searchLogs orchestration", () => {
     // inside fetchSegmentLines), so apply the limit check on the merge:
     const result = await searchLogs({ agentId: "agent-1", limit: 2 }, { id: "user-1" }, deps);
     expect(result.lines).toHaveLength(2);
+  });
+
+  describe("time range", () => {
+    it("drops stored lines outside from/to when their segment straddles the window", async () => {
+      const deps = makeDeps({
+        rows: [row()],
+        linesByKey: {
+          "key-seg-1": ["00:00:00", "00:05:30", "00:14:00"].map((t, ord) =>
+            line({ ts: `2026-01-01T${t}.000Z`, message: t, ord }),
+          ),
+        },
+      });
+      const result = await searchLogs(
+        {
+          agentId: "agent-1",
+          from: "2026-01-01T00:05:00.000Z",
+          to: "2026-01-01T00:06:00.000Z",
+          limit: 1,
+        },
+        { id: "user-1" },
+        deps,
+      );
+      expect(result.lines.map((l) => l.message)).toEqual(["00:05:30"]);
+    });
+
+    it.each(["from", "to"])("rejects an unparseable %s with a 400", async (name) => {
+      await expect(
+        searchLogs({ agentId: "agent-1", [name]: "yesterday" }, { id: "user-1" }, makeDeps()),
+      ).rejects.toMatchObject({ statusCode: 400, code: "invalid_time_range" });
+    });
+  });
+
+  describe("paging through more segments than one wave", () => {
+    const START = Date.parse("2026-01-01T00:00:00.000Z");
+    const at = (minutes) => new Date(START + minutes * 60000).toISOString();
+    const segment = (id, stream, minutes) => ({
+      row: row({ id, stream, ts_from: at(minutes[0]), ts_to: at(minutes.at(-1)) }),
+      lines: minutes.map((m, ord) => line({ ts: at(m), stream, ord, message: `${stream}@${m}` })),
+    });
+
+    async function pageThrough(segments, { order, limit, fetchConcurrency }) {
+      const deps = makeDeps({
+        rows: segments.map((s) => s.row),
+        linesByKey: Object.fromEntries(segments.map((s) => [s.row.storage_key, s.lines])),
+      });
+      deps.fetchConcurrency = fetchConcurrency;
+      const seen = [];
+      let cursor;
+      do {
+        const page = await searchLogs(
+          { agentId: "agent-1", order, limit, cursor },
+          { id: "user-1" },
+          deps,
+        );
+        seen.push(...page.lines);
+        cursor = page.nextCursor;
+      } while (cursor);
+      return seen;
+    }
+
+    it.each(["desc", "asc"])("reaches every line, in order (%s)", async (order) => {
+      const segments = Array.from({ length: 12 }, (_, i) =>
+        segment(`s${i}`, "runtime", [i * 3, i * 3 + 1, i * 3 + 2]),
+      );
+      const seen = await pageThrough(segments, { order, limit: 4, fetchConcurrency: 2 });
+      const expected = Array.from({ length: 36 }, (_, i) => at(i));
+      if (order === "desc") expected.reverse();
+      expect(seen.map((l) => l.ts)).toEqual(expected);
+    });
+
+    it("keeps an ascending query in order when the two streams' segments overlap", async () => {
+      const segments = [
+        segment("g1", "gateway", [5, 6]),
+        segment("g2", "gateway", [8, 9]),
+        segment("r1", "runtime", [0, 14]), // starts first, ends last
+      ];
+      const seen = await pageThrough(segments, { order: "asc", limit: 2, fetchConcurrency: 1 });
+      expect(seen.map((l) => l.message)).toEqual([
+        "runtime@0",
+        "gateway@5",
+        "gateway@6",
+        "gateway@8",
+        "gateway@9",
+        "runtime@14",
+      ]);
+    });
   });
 
   describe("workspace isolation", () => {
@@ -428,6 +544,20 @@ describe("searchLogs orchestration", () => {
     });
   });
 
+  describe("unreadable segments while paging", () => {
+    it("a last page with only unreadable segments ends the paging instead of failing it", async () => {
+      const deps = makeDeps({ rows: [row({ id: "bad" })] });
+      deps.logger = { warn: jest.fn() };
+      deps.fetchSegmentLines = jest.fn(async () => {
+        throw new Error("unknown encryption key id");
+      });
+      const cursor = encodeCursor(line({ ts: "2026-01-01T00:20:00.000Z" }));
+      await expect(
+        searchLogs({ agentId: "agent-1", cursor }, { id: "user-1" }, deps),
+      ).resolves.toEqual({ lines: [], nextCursor: null, unreadableSegments: 1 });
+    });
+  });
+
   describe("recency gap", () => {
     it("closes the recency gap: a line written ~30 seconds ago (buffer only) is returned", async () => {
       const recentLine = line({
@@ -472,6 +602,50 @@ describe("searchLogs orchestration", () => {
       );
       const matches = result.lines.filter((l) => l.ts === overlapLine.ts && l.stream === "runtime");
       expect(matches).toHaveLength(1); // not 0 (gap), not 2 (duplicate)
+    });
+
+    it("later pages return the buffered lines that did not fit on the first", async () => {
+      // Two lines share a timestamp across the page boundary, and the worker
+      // hands them over without an `ord`, as the real buffer does.
+      const ages = [5000, 4000, 3000, 3000, 1000];
+      const now = Date.now();
+      const buffered = ages.map((age, i) => {
+        const { ord, ...rest } = line({
+          ts: new Date(now - age).toISOString(),
+          message: `buffered ${i}`,
+        });
+        return rest;
+      });
+      const old = new Date(now - 3600000).toISOString();
+      const deps = makeDeps({
+        rows: [row({ ts_from: old, ts_to: old })],
+        linesByKey: { "key-seg-1": [line({ ts: old, message: "stored" })] },
+        fetchWorkerBuffer: jest.fn(async () => ({ lines: buffered })),
+      });
+
+      const seen = [];
+      let cursor;
+      do {
+        const page = await searchLogs(
+          { agentId: "agent-1", streams: ["runtime"], limit: 2, cursor },
+          { id: "user-1" },
+          deps,
+        );
+        seen.push(...page.lines.map((l) => l.message));
+        cursor = page.nextCursor;
+      } while (cursor);
+
+      expect(seen).toHaveLength(6);
+      expect(seen.slice().sort()).toEqual([...buffered.map((l) => l.message), "stored"].sort());
+      expect(seen.at(-1)).toBe("stored");
+    });
+
+    it("does not ask the worker again once paging is past the oldest possible buffer", async () => {
+      const deps = makeDeps({ rows: [row()], linesByKey: { "key-seg-1": [line()] } });
+      const cursor = encodeCursor(line({ ts: "2026-01-01T00:10:00.000Z" }));
+      const page = await searchLogs({ agentId: "agent-1", cursor }, { id: "user-1" }, deps);
+      expect(page.lines).toHaveLength(1);
+      expect(deps.fetchWorkerBuffer).not.toHaveBeenCalled();
     });
 
     it("an unreachable worker degrades to storage-only results with a marker, rather than failing the query", async () => {

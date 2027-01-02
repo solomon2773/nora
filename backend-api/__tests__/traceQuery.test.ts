@@ -192,6 +192,20 @@ describe("listTraces", () => {
     expect(result.traceSampleRate).toBe(1);
   });
 
+  it.each(["from", "to"])("rejects an unparseable %s with a 400", async (name) => {
+    await expect(
+      listTraces(
+        { agentId: "agent-1", [name]: "yesterday" },
+        { id: "user-1" },
+        {
+          db: fakeDb(),
+          findAccessibleAgentForActor: agentOwner("user-1"),
+          resolveTracingSettings: async () => ({ traces_enabled: true, trace_sample_rate: 1 }),
+        },
+      ),
+    ).rejects.toMatchObject({ statusCode: 400, code: "invalid_time_range" });
+  });
+
   describe("distinguishing 'tracing disabled' from 'enabled but empty'", () => {
     it("tracesEnabled is false and traces is empty when tracing is off for the installation", async () => {
       const deps = makeDeps({
@@ -555,6 +569,29 @@ describe("getTraceDetail", () => {
     expect(result.spans.map((s) => s.spanId).sort()).toEqual(["child", "root"]);
     expect(result.spans.find((s) => s.spanId === "child").parentSpanId).toBe("root");
     expect(result.correlatedLogs).toEqual([{ message: "line", inTrace: true, category: "trace" }]);
+  });
+
+  it("still returns the trace when a log segment in its window cannot be read", async () => {
+    const logRow = { ts: "2026-01-01T00:00:00.500Z", stream: "runtime", message: "readable" };
+    const segment = (id) => ({ id, agent_id: "agent-1", stream: "runtime", storage_key: id });
+    const { correlatedLogsForTrace: _stub, ...deps } = makeDeps({ spans: [spanRow()] });
+    const result = await getTraceDetail(
+      "trace-1",
+      { id: "user-1" },
+      {},
+      {
+        ...deps,
+        logger: { warn: jest.fn() },
+        selectCandidateSegments: async () => [segment("bad"), segment("good")],
+        fetchSegmentLines: async (r) => {
+          if (r.id === "bad") throw new Error("unknown encryption key id");
+          return [logRow];
+        },
+      },
+    );
+    expect(result.spans).toHaveLength(1);
+    expect(result.correlatedLogs.map((l) => l.message)).toEqual(["readable"]);
+    expect(result.unreadableSegments).toBe(1);
   });
 
   it("returns 404 for a trace_id with no rows", async () => {

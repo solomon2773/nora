@@ -7,6 +7,7 @@ import {
   computeWaterfallLayout,
   extractFilenameFromContentDisposition,
   formatLogTime,
+  getTraceDetail,
   isApproximateTimestamp,
   isScrolledToBottom,
   logRowIdentity,
@@ -599,4 +600,17 @@ test("describeUnreadableSegments counts, pluralises, and says why it may have ha
     describeUnreadableSegments(2) || "",
     /encryption key changed or the stored files are missing/,
   );
+});
+
+test("getTraceDetail reports how many log segments could not be read", async (t) => {
+  let body: Record<string, unknown> = {};
+  t.mock.method(globalThis, "fetch", async () => Response.json(body));
+  const raw = { trace: { trace_id: "trace-1" }, spans: [], correlatedLogs: [] };
+
+  body = { ...raw, unreadableSegments: 2 };
+  assert.equal((await getTraceDetail("trace-1")).unreadableSegments, 2);
+
+  // The server leaves the field out when everything was readable.
+  body = raw;
+  assert.equal((await getTraceDetail("trace-1")).unreadableSegments, 0);
 });

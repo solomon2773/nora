@@ -3,6 +3,7 @@ import { AlertTriangle, Loader2, ScrollText } from "lucide-react";
 import { clsx } from "clsx";
 import {
   computeWaterfallLayout,
+  describeUnreadableSegments,
   partitionCorrelatedLogs,
   type CorrelatedLogRow,
   type SpanRow,
@@ -128,6 +129,8 @@ export default function TraceWaterfall({
     [detail],
   );
 
+  const unreadableNotice = describeUnreadableSegments(detail?.unreadableSegments);
+
   if (loading) {
     return (
       <div className="flex h-64 items-center justify-center rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -182,6 +185,15 @@ export default function TraceWaterfall({
             {inTrace.length} in trace · {inWindowOnly.length} in window only
           </p>
         </div>
+        {unreadableNotice ? (
+          <div
+            role="alert"
+            className="flex shrink-0 items-start gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[11px] font-semibold text-amber-800"
+          >
+            <AlertTriangle size={12} className="mt-0.5 shrink-0" />
+            {unreadableNotice}
+          </div>
+        ) : null}
         <div className="min-h-0 flex-1 overflow-y-auto font-mono">
           {inTrace.length === 0 && inWindowOnly.length === 0 ? (
             <p className="px-4 py-6 text-center text-xs font-medium text-slate-400">

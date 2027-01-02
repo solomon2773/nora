@@ -622,6 +622,8 @@ export interface TraceDetail {
   };
   spans: SpanRow[];
   correlatedLogs: CorrelatedLogRow[];
+  /** Stored segments in the trace's window that could not be read. */
+  unreadableSegments: number;
 }
 
 function num(...candidates: unknown[]): number {
@@ -700,6 +702,7 @@ function normalizeTraceDetail(raw: any): TraceDetail {
     correlatedLogs: Array.isArray(raw?.correlatedLogs)
       ? raw.correlatedLogs.map(normalizeCorrelatedLog)
       : [],
+    unreadableSegments: num(raw?.unreadableSegments) || 0,
   };
 }
 
