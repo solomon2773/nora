@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "sanitize-html": "2.19.0",
-    "tsx": "^4.23.16"
+    "tsx": "^4.23.18"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
