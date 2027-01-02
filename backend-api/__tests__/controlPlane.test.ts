@@ -146,20 +146,6 @@ jest.mock("../monitoring", () => ({
   logEvent: jest.fn(),
   getRecentEvents: jest.fn().mockResolvedValue([]),
 }));
-jest.mock("../billing", () => ({
-  BILLING_ENABLED: false,
-  PLATFORM_MODE: "selfhosted",
-  IS_PAAS: false,
-  SELFHOSTED_LIMITS: { max_vcpu: 16, max_ram_mb: 32768, max_disk_gb: 500, max_agents: 50 },
-  enforceLimits: jest.fn().mockResolvedValue({
-    allowed: true,
-    subscription: { plan: "selfhosted", vcpu: 2, ram_mb: 2048, disk_gb: 20 },
-  }),
-  getSubscription: jest.fn().mockResolvedValue({ plan: "selfhosted" }),
-  createCheckoutSession: jest.fn(),
-  createPortalSession: jest.fn(),
-  handleWebhookEvent: jest.fn(),
-}));
 jest.mock("../llmProviders", () => ({
   getAvailableProviders: jest.fn().mockReturnValue([]),
   listProviders: jest.fn().mockResolvedValue([]),

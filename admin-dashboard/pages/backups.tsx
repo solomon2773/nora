@@ -7,7 +7,6 @@ import {
   RefreshCw,
   Save,
   Server,
-  SlidersHorizontal,
   Trash2,
   RotateCcw,
 } from "lucide-react";
@@ -36,52 +35,6 @@ const DEFAULT_FORM = {
   installationScheduleHourUtc: 2,
   installationScheduleDayOfWeek: 0,
 };
-type BackupPlanKey = "free" | "pro" | "enterprise";
-type BackupPlanLimitFormRow = {
-  managed_backups_enabled: boolean;
-  backup_limit_per_agent: string;
-  backup_storage_mb: string;
-  backup_retention_days: string;
-};
-type BackupPlanLimitPayloadRow = {
-  managed_backups_enabled?: boolean;
-  backup_limit_per_agent?: number | string;
-  backup_storage_mb?: number | string;
-  backup_retention_days?: number | string;
-};
-type BackupPlanLimitPayload = {
-  plans?: Partial<Record<BackupPlanKey, BackupPlanLimitPayloadRow>>;
-  billingEnabled?: boolean;
-  platformMode?: string;
-} & Partial<Record<BackupPlanKey, BackupPlanLimitPayloadRow>>;
-
-const PLAN_KEYS: BackupPlanKey[] = ["free", "pro", "enterprise"];
-const PLAN_LABELS: Record<BackupPlanKey, string> = {
-  free: "Free",
-  pro: "Pro",
-  enterprise: "Enterprise",
-};
-const DEFAULT_PLAN_LIMITS: Record<BackupPlanKey, BackupPlanLimitFormRow> = {
-  free: {
-    managed_backups_enabled: false,
-    backup_limit_per_agent: "0",
-    backup_storage_mb: "0",
-    backup_retention_days: "0",
-  },
-  pro: {
-    managed_backups_enabled: true,
-    backup_limit_per_agent: "5",
-    backup_storage_mb: "5120",
-    backup_retention_days: "30",
-  },
-  enterprise: {
-    managed_backups_enabled: true,
-    backup_limit_per_agent: "30",
-    backup_storage_mb: "102400",
-    backup_retention_days: "180",
-  },
-};
-
 type BackupSettingsPayload = Partial<typeof DEFAULT_FORM> & {
   s3AccessKeyConfigured?: boolean;
   s3SecretConfigured?: boolean;
@@ -104,49 +57,6 @@ type BackupRow = {
   agent_name?: string | null;
   owner_email?: string | null;
 };
-
-function buildPlanLimitForm(payload: BackupPlanLimitPayload = {}) {
-  const plans = (payload.plans || payload || {}) as Partial<
-    Record<BackupPlanKey, BackupPlanLimitPayloadRow>
-  >;
-  return PLAN_KEYS.reduce<Record<BackupPlanKey, BackupPlanLimitFormRow>>(
-    (form, plan) => {
-      const source = plans[plan] || DEFAULT_PLAN_LIMITS[plan];
-      form[plan] = {
-        managed_backups_enabled: source.managed_backups_enabled === true,
-        backup_limit_per_agent: String(
-          source.backup_limit_per_agent ?? DEFAULT_PLAN_LIMITS[plan].backup_limit_per_agent,
-        ),
-        backup_storage_mb: String(
-          source.backup_storage_mb ?? DEFAULT_PLAN_LIMITS[plan].backup_storage_mb,
-        ),
-        backup_retention_days: String(
-          source.backup_retention_days ?? DEFAULT_PLAN_LIMITS[plan].backup_retention_days,
-        ),
-      };
-      return form;
-    },
-    {} as Record<BackupPlanKey, BackupPlanLimitFormRow>,
-  );
-}
-
-function serializePlanLimitForm(form: Record<BackupPlanKey, BackupPlanLimitFormRow>) {
-  return {
-    plans: PLAN_KEYS.reduce<Record<BackupPlanKey, BackupPlanLimitPayloadRow>>(
-      (plans, plan) => {
-        const source = form[plan] || DEFAULT_PLAN_LIMITS[plan];
-        plans[plan] = {
-          managed_backups_enabled: source.managed_backups_enabled === true,
-          backup_limit_per_agent: Number(source.backup_limit_per_agent),
-          backup_storage_mb: Number(source.backup_storage_mb),
-          backup_retention_days: Number(source.backup_retention_days),
-        };
-        return plans;
-      },
-      {} as Record<BackupPlanKey, BackupPlanLimitPayloadRow>,
-    ),
-  };
-}
 
 function buildForm(settings: BackupSettingsPayload = {}) {
   return {
@@ -185,34 +95,24 @@ function formatStatus(status) {
 export default function BackupsAdminPage() {
   const [settings, setSettings] = useState(null);
   const [form, setForm] = useState(DEFAULT_FORM);
-  const [planLimitSettings, setPlanLimitSettings] = useState(null);
-  const [planLimitForm, setPlanLimitForm] = useState(buildPlanLimitForm());
   const [backups, setBackups] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [planLimitSaving, setPlanLimitSaving] = useState(false);
   const [busy, setBusy] = useState("");
   const toast = useToast();
 
   const load = useCallback(async () => {
     try {
-      const [settingsRes, backupsRes, planLimitsRes] = await Promise.all([
+      const [settingsRes, backupsRes] = await Promise.all([
         fetchWithAuth("/api/admin/settings/backups"),
         fetchWithAuth("/api/admin/backups"),
-        fetchWithAuth("/api/admin/settings/backup-plan-limits"),
       ]);
       const settingsPayload = await settingsRes.json().catch(() => ({}));
       const backupsPayload = await backupsRes.json().catch(() => []);
-      const planLimitsPayload = await planLimitsRes.json().catch(() => ({}));
       if (!settingsRes.ok) throw new Error(settingsPayload.error || "Failed to load settings");
       if (!backupsRes.ok) throw new Error("Failed to load backups");
-      if (!planLimitsRes.ok) {
-        throw new Error(planLimitsPayload.error || "Failed to load backup plan limits");
-      }
       setSettings(settingsPayload);
       setForm(buildForm(settingsPayload));
-      setPlanLimitSettings(planLimitsPayload);
-      setPlanLimitForm(buildPlanLimitForm(planLimitsPayload));
       setBackups(Array.isArray(backupsPayload) ? backupsPayload : []);
     } catch (error) {
       toast.error(error.message || "Failed to load backups");
@@ -248,16 +148,6 @@ export default function BackupsAdminPage() {
     });
   }
 
-  function updatePlanLimitField(plan, key, value) {
-    setPlanLimitForm((current) => ({
-      ...current,
-      [plan]: {
-        ...(current[plan] || DEFAULT_PLAN_LIMITS[plan]),
-        [key]: value,
-      },
-    }));
-  }
-
   async function saveSettings() {
     setSaving(true);
     try {
@@ -280,26 +170,6 @@ export default function BackupsAdminPage() {
       toast.error(error.message || "Failed to save backup settings");
     } finally {
       setSaving(false);
-    }
-  }
-
-  async function savePlanLimits() {
-    setPlanLimitSaving(true);
-    try {
-      const response = await fetchWithAuth("/api/admin/settings/backup-plan-limits", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(serializePlanLimitForm(planLimitForm)),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload.error || "Failed to save backup plan limits");
-      setPlanLimitSettings(payload);
-      setPlanLimitForm(buildPlanLimitForm(payload));
-      toast.success("Backup plan limits saved");
-    } catch (error) {
-      toast.error(error.message || "Failed to save backup plan limits");
-    } finally {
-      setPlanLimitSaving(false);
     }
   }
 
@@ -442,123 +312,6 @@ export default function BackupsAdminPage() {
             tone="purple"
           />
         </div>
-
-        <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <h2 className="flex items-center gap-2 text-lg font-black text-slate-950">
-                <SlidersHorizontal size={18} className="text-red-600" />
-                Plan backup limits
-              </h2>
-              <p className="mt-1 text-sm font-medium text-slate-500">
-                Billing-off installations use the self-hosted backup defaults. These tier defaults
-                apply when PaaS billing is enabled.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="rounded-full bg-slate-100 px-3 py-2 text-xs font-black uppercase tracking-[0.16em] text-slate-600">
-                {planLimitSettings?.billingEnabled ? "Billing on" : "Billing off"}
-              </span>
-              <button
-                onClick={savePlanLimits}
-                disabled={planLimitSaving}
-                className="inline-flex items-center gap-2 rounded-2xl bg-red-600 px-5 py-3 text-sm font-semibold text-white transition-all hover:bg-red-700 disabled:opacity-60"
-              >
-                {planLimitSaving ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Save size={16} />
-                )}
-                Save limits
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-6 overflow-x-auto">
-            <table className="w-full min-w-[840px] text-left">
-              <thead>
-                <tr className="border-b border-slate-200">
-                  <th className="px-2 py-3 text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
-                    Tier
-                  </th>
-                  <th className="px-2 py-3 text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
-                    Managed backups
-                  </th>
-                  <th className="px-2 py-3 text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
-                    Backups per agent
-                  </th>
-                  <th className="px-2 py-3 text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
-                    Storage MB
-                  </th>
-                  <th className="px-2 py-3 text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">
-                    Retention days
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {PLAN_KEYS.map((plan) => {
-                  const values = planLimitForm[plan] || DEFAULT_PLAN_LIMITS[plan];
-                  return (
-                    <tr key={plan} className="border-b border-slate-100 last:border-b-0">
-                      <td className="px-2 py-4 text-sm font-black text-slate-950">
-                        {PLAN_LABELS[plan]}
-                      </td>
-                      <td className="px-2 py-4">
-                        <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
-                          <input
-                            type="checkbox"
-                            checked={values.managed_backups_enabled}
-                            onChange={(event) =>
-                              updatePlanLimitField(
-                                plan,
-                                "managed_backups_enabled",
-                                event.target.checked,
-                              )
-                            }
-                          />
-                          Enabled
-                        </label>
-                      </td>
-                      <td className="px-2 py-4">
-                        <input
-                          type="number"
-                          min="0"
-                          value={values.backup_limit_per_agent}
-                          onChange={(event) =>
-                            updatePlanLimitField(plan, "backup_limit_per_agent", event.target.value)
-                          }
-                          className="w-36 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none"
-                        />
-                      </td>
-                      <td className="px-2 py-4">
-                        <input
-                          type="number"
-                          min="0"
-                          value={values.backup_storage_mb}
-                          onChange={(event) =>
-                            updatePlanLimitField(plan, "backup_storage_mb", event.target.value)
-                          }
-                          className="w-36 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none"
-                        />
-                      </td>
-                      <td className="px-2 py-4">
-                        <input
-                          type="number"
-                          min="0"
-                          value={values.backup_retention_days}
-                          onChange={(event) =>
-                            updatePlanLimitField(plan, "backup_retention_days", event.target.value)
-                          }
-                          className="w-36 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none"
-                        />
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
 
         <section className="rounded-[2rem] border border-slate-200 bg-white p-6 shadow-sm">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">

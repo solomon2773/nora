@@ -90,16 +90,6 @@ test.describe("Promo-ready marketing funnel", () => {
   });
 
   test("page-specific metadata does not inherit the home canonical", async ({ page }) => {
-    await page.goto("/pricing", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
-      "href",
-      "https://norafleet.ai/pricing",
-    );
-    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute(
-      "content",
-      "Open Source, License, and PaaS Mode | Nora",
-    );
-
     await page.goto("/login", { waitUntil: "domcontentloaded" });
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
       "href",

@@ -41,9 +41,9 @@ type DraftResourceOptions = {
   defaultVcpu?: number;
   defaultRamMb?: number;
   defaultDiskGb?: number;
-  maxVcpu?: number;
-  maxRamMb?: number;
-  maxDiskGb?: number;
+  maxVcpu?: number | null;
+  maxRamMb?: number | null;
+  maxDiskGb?: number | null;
 };
 
 let inMemoryDeployDraft: DeployDraft | null = null;
@@ -322,8 +322,9 @@ function normalizeInteger(value: unknown, fallback: number) {
   return Number.isFinite(parsed) ? parsed : fallback;
 }
 
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value));
+// A null or missing maximum means no limit. The API applies the real limits.
+function clamp(value: number, min: number, max?: number | null) {
+  return Math.min(max ?? Number.MAX_SAFE_INTEGER, Math.max(min, value));
 }
 
 export function normalizeDeployDraftResources(
@@ -332,9 +333,9 @@ export function normalizeDeployDraftResources(
     defaultVcpu = 1,
     defaultRamMb = 1024,
     defaultDiskGb = 10,
-    maxVcpu = 16,
-    maxRamMb = 32768,
-    maxDiskGb = 500,
+    maxVcpu,
+    maxRamMb,
+    maxDiskGb,
   }: DraftResourceOptions = {},
 ) {
   return {

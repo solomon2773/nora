@@ -4,7 +4,8 @@ const { Client } = require("pg");
 const db = require("../db");
 const { encrypt, decrypt } = require("../crypto");
 const { addDeploymentJob, cancelDeploymentJobsForAgent } = require("../redisQueue");
-const billing = require("../billing");
+const { PLATFORM_LIMITS, agentLimitResponse, enforceAgentLimit } = require("../limits");
+const { isHostedMode } = require("../platformMode");
 const llmProviders = require("../llmProviders");
 const {
   clampDeploymentDefaults,
@@ -240,12 +241,11 @@ function demoActivationJobId(agentId) {
   return `demo-activation-${agentId}`;
 }
 
-function buildDemoDeploymentJob(agent, userId, demoProviderId, plan = "selfhosted") {
+function buildDemoDeploymentJob(agent, userId, demoProviderId) {
   return {
     id: agent.id,
     name: agent.name,
     userId,
-    plan,
     backend: agent.backend_type || agent.deploy_target || "docker",
     execution_target_id: agent.execution_target_id || "docker",
     sandbox: agent.sandbox_profile || agent.sandbox_type || "standard",
@@ -264,7 +264,7 @@ function buildDemoDeploymentJob(agent, userId, demoProviderId, plan = "selfhoste
   };
 }
 
-async function ensureDemoDeploymentQueued(agent, userId, demoProviderId, plan, queryable = db) {
+async function ensureDemoDeploymentQueued(agent, userId, demoProviderId, queryable = db) {
   if (!agent) return agent;
 
   let deploymentAgent = agent;
@@ -334,12 +334,9 @@ async function ensureDemoDeploymentQueued(agent, userId, demoProviderId, plan, q
         agent.id,
       ]);
 
-      await addDeploymentJob(
-        buildDemoDeploymentJob(deploymentAgent, userId, demoProviderId, plan),
-        {
-          jobId: demoActivationJobId(deploymentAgent.id),
-        },
-      );
+      await addDeploymentJob(buildDemoDeploymentJob(deploymentAgent, userId, demoProviderId), {
+        jobId: demoActivationJobId(deploymentAgent.id),
+      });
       return deploymentAgent;
     } catch (error) {
       if (resetPerformed) {
@@ -363,7 +360,7 @@ async function ensureDemoDeploymentQueued(agent, userId, demoProviderId, plan, q
   }
 
   if (!["queued", "deploying"].includes(deploymentAgent.status)) return deploymentAgent;
-  await addDeploymentJob(buildDemoDeploymentJob(deploymentAgent, userId, demoProviderId, plan), {
+  await addDeploymentJob(buildDemoDeploymentJob(deploymentAgent, userId, demoProviderId), {
     jobId: demoActivationJobId(deploymentAgent.id),
   });
   return deploymentAgent;
@@ -1979,7 +1976,7 @@ router.post("/activate-demo", requireSession, async (req, res) => {
   let transactionOpen = false;
 
   try {
-    // The activation lock spans pool-backed capability, billing, scheduler,
+    // The activation lock spans pool-backed capability, limits, scheduler,
     // queue, and audit work. Keep it off the main pool so DB_POOL_MAX=1 does
     // not self-deadlock while the session lock is held.
     client = createDemoActivationLockClient();
@@ -2022,29 +2019,20 @@ router.post("/activate-demo", requireSession, async (req, res) => {
         existingAgent,
         userId,
         demoProvider.id,
-        undefined,
         client,
       );
       await reconcileReadyDemoAgent(activatedAgent, userId);
       return res.json(serializeAgent(activatedAgent));
     }
 
-    const limits = await billing.enforceLimits(userId);
-    if (!limits.allowed) {
-      return res.status(402).json({
-        error: limits.error,
-        subscription: limits.subscription,
-      });
+    const limitDecision = await enforceAgentLimit(userId);
+    if (!limitDecision.allowed) {
+      return res.status(403).json(agentLimitResponse(limitDecision));
     }
 
     const name = "Demo Agent";
     const deploymentDefaults = await getDeploymentDefaults();
-    const specs = billing.IS_PAAS
-      ? deploymentDefaults
-      : clampDeploymentDefaults(
-          normalizeDeploymentDefaults({}, deploymentDefaults),
-          billing.SELFHOSTED_LIMITS,
-        );
+    const specs = clampDeploymentDefaults(deploymentDefaults, PLATFORM_LIMITS);
     const node = await scheduler.selectNode({ fallback: runtimeFields.deploy_target });
     const nodeName = node ? node.name : runtimeFields.deploy_target;
     const containerName = resolveContainerName({
@@ -2100,12 +2088,7 @@ router.post("/activate-demo", requireSession, async (req, res) => {
     transactionOpen = false;
 
     try {
-      await ensureDemoDeploymentQueued(
-        agent,
-        userId,
-        demoProvider.id,
-        limits.subscription?.plan || "selfhosted",
-      );
+      await ensureDemoDeploymentQueued(agent, userId, demoProvider.id);
     } catch (queueError) {
       try {
         await removeFailedDemoActivation(client, agent.id, userId);
@@ -2213,13 +2196,13 @@ router.post("/deploy", async (req, res) => {
     // before the family is known) so non-Hermes agents always store [].
     const hermesSkills = runtimeFields.runtime_family === "hermes" ? requestedHermesSkills : [];
     if (!requireSessionForRemoteDockerPlacement(req, res, runtimeFields)) return;
-    // Enforce billing only after authorization has rejected session-only
+    // Check the agent limit only after authorization has rejected session-only
     // Remote Docker placement for workspace API keys.
-    const limits = await billing.enforceLimits(req.user.id);
-    if (!limits.allowed)
-      return res.status(402).json({ error: limits.error, subscription: limits.subscription });
+    const limitDecision = await enforceAgentLimit(req.user.id);
+    if (!limitDecision.allowed) {
+      return res.status(403).json(agentLimitResponse(limitDecision));
+    }
 
-    const sub = limits.subscription;
     const containerName = resolveContainerName({
       requestedName: requestBody.container_name,
       agentName: name,
@@ -2236,18 +2219,11 @@ router.post("/deploy", async (req, res) => {
 
     const deploymentDefaults = await getDeploymentDefaults();
 
-    // Resolve resource specs based on platform mode
-    let specs;
-    if (!billing.IS_PAAS) {
-      // Self-hosted: accept user-chosen values clamped to operator limits
-      specs = clampDeploymentDefaults(
-        normalizeDeploymentDefaults(requestBody, deploymentDefaults),
-        billing.SELFHOSTED_LIMITS,
-      );
-    } else {
-      // PaaS: resources are controlled by the operator-managed deployment defaults.
-      specs = deploymentDefaults;
-    }
+    // The requester picks the size, within any limit the operator has set.
+    const specs = clampDeploymentDefaults(
+      normalizeDeploymentDefaults(requestBody, deploymentDefaults),
+      PLATFORM_LIMITS,
+    );
     const image = resolveRequestedImage({
       requestedImage: requestBody.image,
       runtimeFields,
@@ -2347,7 +2323,6 @@ router.post("/deploy", async (req, res) => {
       id: agent.id,
       name: agent.name,
       userId: req.user.id,
-      plan: sub.plan,
       backend: runtimeFields.backend_type,
       execution_target_id: runtimeFields.execution_target_id,
       sandbox: runtimeFields.sandbox_profile,
@@ -2396,9 +2371,9 @@ router.post("/adopt", async (req, res) => {
     const body = req.body || {};
     // An adopted runtime still occupies an agent slot, so it counts against the
     // operator's quota even though Nora doesn't provision its compute.
-    const limits = await billing.enforceLimits(req.user.id);
-    if (!limits.allowed) {
-      return res.status(402).json({ error: limits.error, subscription: limits.subscription });
+    const limitDecision = await enforceAgentLimit(req.user.id);
+    if (!limitDecision.allowed) {
+      return res.status(403).json(agentLimitResponse(limitDecision));
     }
     const runtimeFamily = normalizeRequestedRuntimeFamily(body.runtime_family);
     if (runtimeFamily == null) {
@@ -2448,10 +2423,10 @@ router.post("/adopt", async (req, res) => {
     }
 
     // Registration-time SSRF gate — the same hard floor + port allowlist the proxy
-    // enforces at reach time, plus public-only in hosted (PaaS) mode.
+    // enforces at reach time, plus public-only in hosted mode.
     let endpoint;
     try {
-      endpoint = await assertExternalEndpointReachable({ host, port }, { paas: billing.IS_PAAS });
+      endpoint = await assertExternalEndpointReachable({ host, port }, { paas: isHostedMode() });
     } catch (e) {
       return res.status(400).json({ error: e.message });
     }
@@ -2558,19 +2533,23 @@ router.post(
       fallback: sourceRuntime,
     });
     if (!requireSessionForRemoteDockerPlacement(req, res, sourceRuntime, runtimeFields)) return;
-    const limits = await billing.enforceLimits(req.user.id);
-    if (!limits.allowed) {
-      return res.status(402).json({ error: limits.error, subscription: limits.subscription });
+    const limitDecision = await enforceAgentLimit(req.user.id);
+    if (!limitDecision.allowed) {
+      return res.status(403).json(agentLimitResponse(limitDecision));
     }
     await assertRuntimeTargetAvailable(runtimeFields, req.user.id);
     const node = await scheduler.selectNode({
       fallback: runtimeFields.deploy_target,
     });
-    const specs = {
-      vcpu: sourceAgent.vcpu || 2,
-      ram_mb: sourceAgent.ram_mb || 2048,
-      disk_gb: sourceAgent.disk_gb || 20,
-    };
+    // The source may predate the current limits, so its size is checked again.
+    const specs = clampDeploymentDefaults(
+      {
+        vcpu: sourceAgent.vcpu || 2,
+        ram_mb: sourceAgent.ram_mb || 2048,
+        disk_gb: sourceAgent.disk_gb || 20,
+      },
+      PLATFORM_LIMITS,
+    );
     const image = resolveRequestedImage({
       requestedImage: requestBody.image,
       runtimeFields,
@@ -2629,7 +2608,6 @@ router.post(
       id: agent.id,
       name: agent.name,
       userId: req.user.id,
-      plan: limits.subscription.plan,
       backend: runtimeFields.backend_type,
       execution_target_id: runtimeFields.execution_target_id,
       sandbox: runtimeFields.sandbox_profile,

@@ -151,9 +151,21 @@ module.exports = {
                 deploy_target: { type: "string", description: "e.g. 'docker' or 'k8s'" },
                 execution_target_id: { type: "string" },
                 sandbox_profile: { type: "string", enum: ["standard", "nemoclaw"] },
-                vcpu: { type: "integer", minimum: 1 },
-                ram_mb: { type: "integer", minimum: 512 },
-                disk_gb: { type: "integer", minimum: 1 },
+                vcpu: {
+                  type: "integer",
+                  minimum: 1,
+                  description: "Reduced to MAX_VCPU when the operator set it.",
+                },
+                ram_mb: {
+                  type: "integer",
+                  minimum: 512,
+                  description: "Reduced to MAX_RAM_MB when the operator set it.",
+                },
+                disk_gb: {
+                  type: "integer",
+                  minimum: 1,
+                  description: "Reduced to MAX_DISK_GB when the operator set it.",
+                },
                 migration_draft_id: {
                   type: "string",
                   format: "uuid",
@@ -168,7 +180,7 @@ module.exports = {
         ...ok("The created agent (status 'queued')", agentSummary),
         403: {
           description:
-            "Missing agents:write scope, or a workspace API key attempted session-only migration-draft or Remote Docker deployment.",
+            "The user's agent limit is reached (code agent_limit_reached), the agents:write scope is missing, or a workspace API key attempted session-only migration-draft or Remote Docker deployment.",
         },
       },
     },
@@ -182,8 +194,10 @@ module.exports = {
       "x-session-required": true,
       responses: {
         ...ok("The new or existing demo agent", agentSummary),
-        403: { description: "A workspace API key attempted this session-only activation." },
-        402: { description: "Agent quota or subscription does not allow activation" },
+        403: {
+          description:
+            "The user's agent limit is reached (code agent_limit_reached), or a workspace API key attempted this session-only activation.",
+        },
         503: { description: "The local Docker daemon is unavailable" },
       },
     },
@@ -236,8 +250,10 @@ module.exports = {
           description:
             "Invalid runtime family, weak gateway token, unsafe endpoint, or unsupported port.",
         },
-        402: { description: "Agent quota or subscription does not allow adoption." },
-        403: { description: "The API key lacks the agents:write scope." },
+        403: {
+          description:
+            "The user's agent limit is reached (code agent_limit_reached), or the API key lacks the agents:write scope.",
+        },
       },
     },
   },

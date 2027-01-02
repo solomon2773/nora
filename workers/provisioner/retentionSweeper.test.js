@@ -52,10 +52,6 @@ function fakeDb({
         return { rows: workspaces.map((id) => ({ id })) };
       }
 
-      if (sql.includes("SELECT user_id FROM workspaces WHERE id")) {
-        return { rows: [] };
-      }
-
       if (sql.includes("FROM workspace_log_settings")) {
         const workspaceId = params[0];
         const settings = workspaceLogSettings.get(workspaceId);

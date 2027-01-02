@@ -20,6 +20,7 @@ const backupsPaths = require("./paths/backups");
 const agentHubPaths = require("./paths/agentHub");
 const remoteHostsPaths = require("./paths/remoteHosts");
 const hermesSkillsPaths = require("./paths/hermesSkills");
+const limitsPaths = require("./paths/limits");
 const adminPaths = require("./paths/admin");
 
 function pascalCase(value) {
@@ -96,6 +97,7 @@ function buildOpenApiDocument() {
       { name: "Backups", description: "Agent backup, schedule, download, and copy-restore flows." },
       { name: "Agent Hub", description: "Browse, publish, install, and exchange agent templates." },
       { name: "Remote Hosts", description: "Session-only BYOC SSH host registry and sharing." },
+      { name: "Limits", description: "The signed-in user's limits and current usage." },
       { name: "Admin", description: "Platform-administrator diagnostics." },
     ],
     components: {
@@ -246,6 +248,7 @@ function buildOpenApiDocument() {
       ...agentHubPaths,
       ...remoteHostsPaths,
       ...hermesSkillsPaths,
+      ...limitsPaths,
       ...adminPaths,
     }),
   };

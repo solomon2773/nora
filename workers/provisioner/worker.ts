@@ -1993,6 +1993,34 @@ function provisionerExecStateDir(commandId) {
   return `/tmp/.nora-worker-exec-${commandId}`;
 }
 
+// `kill -0` also succeeds for a process that has exited but whose parent has not
+// collected it yet. The first process of a container can be slow to do that, or
+// never do it, so a stopped group would look alive. This shell function reports
+// a group as stopped once every member it can see has exited. Call it only after
+// SIGKILL: nothing in the group can start another process by then. When it sees
+// no member at all, `kill -0` decides.
+const PROCESS_GROUP_RUNNING_FUNCTION = [
+  "process_group_running() {",
+  '  kill -0 "-$1" 2>/dev/null || return 1',
+  "  group_seen=0",
+  "  for stat_file in /proc/[0-9]*/stat; do",
+  '    stat_line=""',
+  '    { IFS= read -r stat_line < "$stat_file"; } 2>/dev/null',
+  '    [ -n "$stat_line" ] || continue',
+  "    group_wanted=$1",
+  '    set -- ${stat_line##*") "}',
+  "    process_state=$1",
+  "    process_group=$3",
+  '    set -- "$group_wanted"',
+  '    [ "$process_group" = "$1" ] || continue',
+  "    group_seen=1",
+  '    case "$process_state" in Z|X) ;; *) return 0 ;; esac',
+  "  done",
+  '  [ "$group_seen" -eq 1 ] && return 1',
+  '  kill -0 "-$1" 2>/dev/null',
+  "}",
+].join("\n");
+
 function buildTrackedProvisionerCommand(command, commandId) {
   const stateDir = provisionerExecStateDir(commandId);
   const trackedRunner = [
@@ -2039,8 +2067,9 @@ function buildTrackedProvisionerCommand(command, commandId) {
     '[ "$#" -eq 4 ] && [ "$1" = "nora-exec-v1" ] && [ "$2" = "$command_id" ] && [ "$3" = "$command_pgid" ] || { wait "$command_pgid" 2>/dev/null || true; rm -rf "$state_dir"; exit 125; }',
     "expected_start=$4",
     'case "$expected_start" in ""|*[!0-9]*) wait "$command_pgid" 2>/dev/null || true; rm -rf "$state_dir"; exit 125 ;; esac',
+    PROCESS_GROUP_RUNNING_FUNCTION,
     'verify_group_identity() { if [ -r "/proc/$command_pgid/stat" ]; then current_identity="$(awk \'{print $5 " " $22}\' "/proc/$command_pgid/stat" 2>/dev/null || true)"; set -- $current_identity; [ "$#" -eq 2 ] && [ "$1" = "$command_pgid" ] && [ "$2" = "$expected_start" ] || return 76; elif [ -e "/proc/$command_pgid" ]; then return 76; fi; return 0; }',
-    'terminate_group() { verify_group_identity || return 76; if ! kill -TERM "-$command_pgid" 2>/dev/null && kill -0 "-$command_pgid" 2>/dev/null; then return 73; fi; sleep 0.2; if kill -0 "-$command_pgid" 2>/dev/null; then verify_group_identity || return 76; if ! kill -KILL "-$command_pgid" 2>/dev/null && kill -0 "-$command_pgid" 2>/dev/null; then return 74; fi; fi; attempt=0; while kill -0 "-$command_pgid" 2>/dev/null && [ "$attempt" -lt 20 ]; do sleep 0.05; attempt=$((attempt + 1)); done; kill -0 "-$command_pgid" 2>/dev/null && return 75; return 0; }',
+    'terminate_group() { verify_group_identity || return 76; if ! kill -TERM "-$command_pgid" 2>/dev/null && kill -0 "-$command_pgid" 2>/dev/null; then return 73; fi; sleep 0.2; if kill -0 "-$command_pgid" 2>/dev/null; then verify_group_identity || return 76; if ! kill -KILL "-$command_pgid" 2>/dev/null && kill -0 "-$command_pgid" 2>/dev/null; then return 74; fi; fi; attempt=0; while process_group_running "$command_pgid" && [ "$attempt" -lt 20 ]; do sleep 0.05; attempt=$((attempt + 1)); done; process_group_running "$command_pgid" && return 75; return 0; }',
     `record_termination_failure() { termination_tmp="$state_dir/termination.tmp.$$"; if ! printf '${PROVISIONER_EXEC_TERMINATION_STATE_VERSION} %s %s %s\\n' "$command_id" "$command_status" "$termination_status" > "$termination_tmp" || ! mv -f "$termination_tmp" "$state_dir/termination"; then rm -f "$termination_tmp"; fi; printf '\\n${PROVISIONER_EXEC_TERMINATION_FAILURE_MARKER}:%s:%s:%s\\n' "$command_id" "$command_status" "$termination_status" >&2; }`,
     'wait "$command_pgid"',
     "command_status=$?",
@@ -2083,8 +2112,9 @@ function buildProvisionerExecCleanupCommand(commandId) {
     "sleep 1",
     'if kill -0 "-$command_pgid" 2>/dev/null; then if [ -r "/proc/$command_pgid/stat" ]; then delayed_identity="$(awk \'{print $5 " " $22}\' "/proc/$command_pgid/stat" 2>/dev/null || true)"; set -- $delayed_identity; [ "$#" -eq 2 ] && [ "$1" = "$command_pgid" ] && [ "$2" = "$expected_start" ] || { echo "tracked command process group identity changed before SIGKILL" >&2; exit 76; }; elif [ -e "/proc/$command_pgid" ]; then echo "tracked command process group identity unavailable before SIGKILL" >&2; exit 76; fi; if ! kill -KILL "-$command_pgid" 2>/dev/null && kill -0 "-$command_pgid" 2>/dev/null; then echo "tracked command process group rejected SIGKILL" >&2; exit 74; fi; fi',
     "attempt=0",
-    'while kill -0 "-$command_pgid" 2>/dev/null && [ "$attempt" -lt 20 ]; do sleep 0.05; attempt=$((attempt + 1)); done',
-    'if kill -0 "-$command_pgid" 2>/dev/null; then echo "tracked command process group survived SIGKILL" >&2; exit 75; fi',
+    PROCESS_GROUP_RUNNING_FUNCTION,
+    'while process_group_running "$command_pgid" && [ "$attempt" -lt 20 ]; do sleep 0.05; attempt=$((attempt + 1)); done',
+    'if process_group_running "$command_pgid"; then echo "tracked command process group survived SIGKILL" >&2; exit 75; fi',
     'rm -rf "$state_dir"',
     `printf '%s\\n' ${shellSingleQuote(`NORA_EXEC_CLEANUP_OK:${commandId}`)}`,
     "exit 0",

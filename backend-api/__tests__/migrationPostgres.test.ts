@@ -648,3 +648,95 @@ describeWithPostgres("PostgreSQL logging control plane schema", () => {
     });
   });
 });
+
+describeWithPostgres("PostgreSQL upgrade from a version that had billing", () => {
+  jest.setTimeout(120_000);
+
+  const schemas = [];
+  let adminClient;
+  let freshPool;
+  let upgradedPool;
+
+  async function createSchemaPool(label) {
+    const schemaName = `nora_billing_${label}_${process.pid}_${Date.now()}`;
+    await adminClient.query(`CREATE SCHEMA ${schemaName}`);
+    schemas.push(schemaName);
+    const pool = new Pool({
+      connectionString: TEST_POSTGRES_URL,
+      options: `-c search_path=${schemaName}`,
+    });
+    await pool.query(fs.readFileSync(path.join(__dirname, "..", "db_schema.sql"), "utf8"));
+    return pool;
+  }
+
+  beforeAll(async () => {
+    adminClient = new Client({ connectionString: TEST_POSTGRES_URL });
+    await adminClient.connect();
+    freshPool = await createSchemaPool("fresh");
+    upgradedPool = await createSchemaPool("upgraded");
+
+    // What a 1.x install that used billing still has.
+    await upgradedPool.query(`
+      ALTER TABLE users ADD COLUMN stripe_customer_id TEXT;
+      CREATE TABLE subscriptions (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+        stripe_customer_id TEXT,
+        stripe_subscription_id TEXT UNIQUE,
+        plan TEXT DEFAULT 'free',
+        status TEXT DEFAULT 'active',
+        agent_limit INTEGER DEFAULT 3,
+        vcpu INTEGER DEFAULT 1,
+        ram_mb INTEGER DEFAULT 1024,
+        disk_gb INTEGER DEFAULT 10,
+        current_period_end TIMESTAMP,
+        created_at TIMESTAMP DEFAULT NOW(),
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+    `);
+    const user = await upgradedPool.query(
+      `INSERT INTO users(email, role, name, stripe_customer_id)
+       VALUES('paying@example.test', 'user', 'Paying user', 'cus_test') RETURNING id`,
+    );
+    await upgradedPool.query(
+      `INSERT INTO subscriptions(user_id, stripe_customer_id, stripe_subscription_id, plan, status)
+       VALUES ($1, 'cus_test', 'sub_active', 'pro', 'active'),
+              ($1, 'cus_test', 'sub_past_due', 'pro', 'past_due'),
+              ($1, 'cus_test', 'sub_canceled', 'pro', 'canceled'),
+              ($1, NULL, NULL, 'free', 'active')`,
+      [user.rows[0].id],
+    );
+  });
+
+  afterAll(async () => {
+    await freshPool?.end();
+    await upgradedPool?.end();
+    for (const schemaName of schemas) {
+      await adminClient.query(`DROP SCHEMA IF EXISTS ${schemaName} CASCADE`);
+    }
+    await adminClient?.end();
+  });
+
+  it("keeps the earlier billing records and counts what Stripe may still charge", async () => {
+    process.env.ENCRYPTION_KEY ||= "a".repeat(64);
+    const { migrateDB } = require("../server").__test;
+    const { countRemainingStripeSubscriptions } = require("../removedBillingNotice");
+
+    await migrateDB(upgradedPool, {
+      DB_MIGRATION_LOCK_TIMEOUT_MS: "10000",
+      DB_MIGRATION_STATEMENT_TIMEOUT_MS: "60000",
+    });
+
+    const rows = await upgradedPool.query("SELECT COUNT(*)::int AS count FROM subscriptions");
+    expect(rows.rows[0].count).toBe(4);
+    await expect(countRemainingStripeSubscriptions(upgradedPool)).resolves.toBe(2);
+  });
+
+  it("creates no billing table for a new install", async () => {
+    const { countRemainingStripeSubscriptions } = require("../removedBillingNotice");
+    const table = await freshPool.query("SELECT to_regclass('subscriptions') AS name");
+
+    expect(table.rows[0].name).toBeNull();
+    await expect(countRemainingStripeSubscriptions(freshPool)).resolves.toBe(0);
+  });
+});

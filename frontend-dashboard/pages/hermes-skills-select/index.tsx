@@ -404,12 +404,8 @@ export default function HermesSkillsSelectPage() {
         return;
       }
 
-      if (res.status === 402) {
-        toast.error("You've reached your plan's agent limit. Please upgrade.");
-      } else {
-        const data = await res.json().catch(() => ({}));
-        toast.error(data.error || "Deployment failed. Please try again.");
-      }
+      const data = await res.json().catch(() => ({}));
+      toast.error(data.error || "Deployment failed. Please try again.");
     } catch (err) {
       console.error(err);
       toast.error("Network error during deployment.");

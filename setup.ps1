@@ -1775,31 +1775,46 @@ Write-Ok "DB_PASSWORD           (48-char hex)"
 Write-Header "Platform Configuration"
 
 Write-Host "  Platform Mode:"
-Write-Host "    1) Self-hosted (default) — operator sets resource limits"
-Write-Host "    2) PaaS — Stripe billing with plan-locked resources"
+Write-Host "    1) Self-hosted (default) — for you or people you trust"
+Write-Host "    2) Hosted — strangers can sign up, so stricter safety checks apply"
 $modeAnswer = Read-Host "  Select [1/2]"
-
-$MAX_VCPU   = "16"
-$MAX_RAM_MB = "32768"
-$MAX_DISK_GB = "500"
-$MAX_AGENTS = "50"
 
 if ($modeAnswer -eq "2") {
     $PLATFORM_MODE = "paas"
-    Write-Ok "PaaS mode — configure Stripe keys in .env after setup"
+    Write-Ok "Hosted mode"
 } else {
     $PLATFORM_MODE = "selfhosted"
-    Write-Host ""
-    $input = Read-Host "  Max vCPU per agent [16]"
-    if ($input) { $MAX_VCPU = $input }
-    $input = Read-Host "  Max RAM (MB) per agent [32768]"
-    if ($input) { $MAX_RAM_MB = $input }
-    $input = Read-Host "  Max Disk (GB) per agent [500]"
-    if ($input) { $MAX_DISK_GB = $input }
-    $input = Read-Host "  Max agents per user [50]"
-    if ($input) { $MAX_AGENTS = $input }
-    Write-Ok "Self-hosted: ${MAX_VCPU} vCPU, ${MAX_RAM_MB}MB RAM, ${MAX_DISK_GB}GB disk, ${MAX_AGENTS} agents"
+    Write-Ok "Self-hosted mode"
 }
+
+# Ask for an optional whole-number limit. Blank means no limit.
+function Read-OptionalLimit {
+    param([string]$Label, [int]$Minimum)
+    while ($true) {
+        $answer = (Read-Host "  $Label [no limit]").Trim()
+        if (-not $answer) { return "" }
+        if ($answer -match '^[0-9]{1,9}$' -and [int]$answer -ge $Minimum) { return "$([int]$answer)" }
+        Write-Host "  Enter a whole number of $Minimum or greater, or leave it blank."
+    }
+}
+
+function Format-Limit {
+    param([string]$Value, [string]$Unit = "")
+    if ($Value) { return "$Value$Unit" }
+    return "no limit"
+}
+
+Write-Host ""
+Write-Host "  Limits are optional. Press Enter for no limit."
+if ($PLATFORM_MODE -eq "paas") {
+    Write-Warn "Anyone who signs up can use this host up to the limits you set here."
+}
+$MAX_VCPU = Read-OptionalLimit -Label "Max vCPU per agent" -Minimum 1
+$MAX_RAM_MB = Read-OptionalLimit -Label "Max RAM (MB) per agent" -Minimum 512
+$MAX_DISK_GB = Read-OptionalLimit -Label "Max disk (GB) per agent" -Minimum 1
+$MAX_AGENTS = Read-OptionalLimit -Label "Max agents per user" -Minimum 0
+$LIMITS_SUMMARY = "vCPU $(Format-Limit $MAX_VCPU), RAM $(Format-Limit $MAX_RAM_MB 'MB'), disk $(Format-Limit $MAX_DISK_GB 'GB'), agents per user $(Format-Limit $MAX_AGENTS)"
+Write-Ok "Limits: $LIMITS_SUMMARY"
 
 # ── Deploy backends ──────────────────────────────────────────
 
@@ -2065,8 +2080,8 @@ if ("$BACKEND_API_PORT" -ne "4100") {
 # ── Bootstrap Admin Account ──────────────────────────────────
 
 if ($PLATFORM_MODE -eq "paas") {
-    Write-Header "Bootstrap Admin Account (Required for PaaS)"
-    Write-Host "  Hosted PaaS requires an explicit bootstrap administrator."
+    Write-Header "Bootstrap Admin Account (Required for hosted mode)"
+    Write-Host "  Hosted mode requires an explicit bootstrap administrator."
 } else {
     Write-Header "Bootstrap Admin Account (Optional)"
     Write-Host "  Leave both fields blank to claim the first admin after boot."
@@ -2079,7 +2094,7 @@ while ($true) {
 
     if (-not $adminEmailInput -and -not $adminPassInput) {
         if ($PLATFORM_MODE -eq "paas") {
-            Write-Warn "Hosted PaaS cannot expose first-account admin claim. Configure the bootstrap administrator."
+            Write-Warn "Hosted mode cannot expose first-account admin claim. Configure the bootstrap administrator."
             continue
         }
         $DEFAULT_ADMIN_EMAIL = ""
@@ -2312,7 +2327,7 @@ SIGNUP_RECAPTCHA_SECRET=$SIGNUP_RECAPTCHA_SECRET
 # ── Platform Mode ────────────────────────────────────────────
 PLATFORM_MODE=$PLATFORM_MODE
 
-# ── Self-hosted limits (only when PLATFORM_MODE=selfhosted) ──
+# ── Limits (blank means no limit) ────────────────────────────
 MAX_VCPU=$MAX_VCPU
 MAX_RAM_MB=$MAX_RAM_MB
 MAX_DISK_GB=$MAX_DISK_GB
@@ -2322,8 +2337,9 @@ MAX_AGENTS=$MAX_AGENTS
 # Leave storage destination vars empty to use Admin Settings (default: local volume).
 NORA_BACKUP_STORAGE=
 NORA_BACKUP_DIR=
-NORA_BACKUP_LIMIT_PER_AGENT=10
-NORA_BACKUP_STORAGE_MB=51200
+# Blank means no limit. Retention is a cleanup schedule and defaults to 30 days.
+NORA_BACKUP_LIMIT_PER_AGENT=
+NORA_BACKUP_STORAGE_MB=
 NORA_BACKUP_RETENTION_DAYS=30
 BACKUP_WORKER_CONCURRENCY=2
 NORA_BACKUP_JOB_TIMEOUT_MS=1800000
@@ -2351,13 +2367,6 @@ NORA_BACKUP_SSH_USERNAME=
 NORA_BACKUP_SSH_REMOTE_PATH=
 NORA_BACKUP_SSH_PRIVATE_KEY=
 NORA_BACKUP_SSH_PASSWORD=
-
-# ── Billing (only when PLATFORM_MODE=paas) ───────────────────
-BILLING_ENABLED=false
-STRIPE_SECRET_KEY=
-STRIPE_WEBHOOK_SECRET=
-STRIPE_PRICE_PRO=
-STRIPE_PRICE_ENTERPRISE=
 
 # ── Release Tracking / Admin Upgrade Banner ─────────────────
 NORA_CURRENT_VERSION=$NORA_CURRENT_VERSION
@@ -2498,11 +2507,11 @@ if ($ACCESS_MODE -eq "local") {
 }
 
 if ($PLATFORM_MODE -eq "paas") {
-    Write-Host "  Mode:         PaaS (Stripe billing)"
+    Write-Host "  Mode:         Hosted"
 } else {
     Write-Host "  Mode:         Self-hosted"
-    Write-Host ("  Limits:       {0}vCPU / {1}MB / {2}GB / {3} agents" -f $MAX_VCPU, $MAX_RAM_MB, $MAX_DISK_GB, $MAX_AGENTS)
 }
+Write-Host "  Limits:       $LIMITS_SUMMARY"
 
 Write-Host "  Families:     $ENABLED_RUNTIME_FAMILIES"
 Write-Host "  Backends:     $ENABLED_BACKENDS"
@@ -2596,6 +2605,5 @@ Write-Host "    Star Nora:          https://github.com/solomon2773/nora"
 Write-Host "    Public site:        https://norafleet.ai"
 Write-Host "    Log in:             https://norafleet.ai/login"
 Write-Host "    Create account:     https://norafleet.ai/signup"
-Write-Host "    OSS / PaaS mode:    https://norafleet.ai/pricing"
 Write-Host "    Start paths:        https://github.com/solomon2773/nora/blob/master/SUPPORT.md"
 Write-Host ""

@@ -4,6 +4,71 @@ All notable changes to Nora are documented here. Each entry summarizes the
 corresponding [GitHub release](https://github.com/solomon2773/nora/releases),
 which carries the full notes and verification details.
 
+## [v2.0.0](https://github.com/solomon2773/nora/releases/tag/v2.0.0) — 2027-01-02
+
+Nora no longer includes billing, and every limit is now optional. The Stripe integration that agents
+use is unchanged. This release also carries nine contributions from @IshaanNene and a dependency refresh. Read
+the upgrade notes before updating: they cover what to cancel in Stripe and how to keep your current
+limits.
+
+### Upgrade notes
+
+- **Stripe keeps charging until you cancel.** Nora no longer talks to Stripe. Cancel existing
+  subscriptions there. Nora logs a warning at startup while uncanceled ones remain in its database,
+  and keeps the old records.
+- **`MAX_AGENTS` is now each user's limit.** It used to be 3 agents per user unless an administrator
+  changed it. Set `MAX_AGENTS=3` to keep that.
+- **Blank limits now mean no limit.** This covers `MAX_VCPU`, `MAX_RAM_MB`, `MAX_DISK_GB`,
+  `MAX_AGENTS`, `NORA_BACKUP_LIMIT_PER_AGENT`, and `NORA_BACKUP_STORAGE_MB`. Set them if people you
+  do not know can sign up.
+- **Log retention in hosted mode** is `NORA_LOG_RETENTION_CEILING_DAYS` (30 days by default) instead
+  of a value per plan. Set it to `90` before upgrading if you kept logs that long.
+- **API clients:** `GET /limits` replaces `GET /billing/subscription`, and a reached limit returns
+  `403` with a `code` instead of `402`.
+
+The [upgrade guide](https://docs.norafleet.ai/guides/upgrades) has the full list.
+
+### Added
+
+- **Optional limits in both platform modes.** Operators can limit CPU, memory, and disk per agent,
+  and agents and backups per user. Administrators can set a different agent or backup limit for one
+  user. Users see their limits and usage under **Settings → Usage & Limits**.
+
+### Changed
+
+- **Users choose their agent's size in hosted mode,** within the operator's limits, instead of always
+  getting the platform default.
+- **Copies of an agent follow the current size limits.** A copy used to keep the size of its source.
+- **`PLATFORM_MODE=paas` is now called hosted mode** and only controls safety checks for instances
+  that strangers can sign up to.
+- **Dependency refresh across all workspaces,** including Next.js 16.5, React 19.3.1, Express 5.3,
+  BullMQ 6.9, and OpenTelemetry 0.223. It clears the high advisories in `js-yaml` and `ws`.
+- **The admin Queue and Health pages are fully localized** in Spanish, French, and Simplified and
+  Traditional Chinese. Contributed by @IshaanNene (#531).
+
+### Fixed
+
+- **A stopped command no longer counts as still running.** After Nora stopped a timed-out command in
+  an agent, it could report that the command was not confirmed stopped, because the exited process
+  had not been cleaned up by the system yet. Nora now checks whether the process is really running.
+- **Testing an alert rule only notifies that rule's channels.** A test used to reach every other
+  matching rule too. Contributed by @IshaanNene (#547).
+- **Budget alerts fire again after spending falls** and then rises past the threshold. Contributed by
+  @IshaanNene (#530).
+- **Workspace and fleet cost totals are rounded once,** so many small costs no longer disappear.
+  Contributed by @IshaanNene (#548).
+- **Updating a schedule checks its prompt,** so a schedule can no longer be saved in a state where
+  every run fails. Contributed by @IshaanNene (#549).
+- **CLI:** `agents start`, `stop`, `restart`, and `redeploy` work again, `monitoring tail` no longer
+  drops events, `agents versions` shows the ids that `rollback` needs, and `--help` prints help
+  instead of running the command. Contributed by @IshaanNene (#528, #529, #550, #551).
+
+### Removed
+
+- **Billing:** Stripe checkout, customer portal, webhook, plans, plan settings, and the `stripe`
+  package, along with the `BILLING_ENABLED` and `STRIPE_*` settings.
+- **The pricing page.** Its address redirects to the home page.
+
 ## [v1.23.0](https://github.com/solomon2773/nora/releases/tag/v1.23.0) — 2026-11-21
 
 Observability release. Nora gains a full logging and tracing control plane — opt-in encrypted

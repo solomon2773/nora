@@ -1,136 +1,88 @@
-# Self-hosted vs PaaS platform modes
+# Platform modes and limits
 
-> Understand the difference between Nora's selfhosted and paas modes, how resource limits and Stripe billing apply to each, and how to switch between them.
+> Choose between self-hosted and hosted mode, and set optional limits on agents, CPU, memory, disk, and backups.
 
-Nora operates in one of two platform modes, controlled by the `PLATFORM_MODE` environment variable. In `selfhosted` mode (the default), you define the resource envelope your users can draw from and no billing system is involved. In `paas` mode, Stripe plan tiers control agent-count and managed-backup entitlements while the operator sets one platform-wide vCPU, RAM, and requested-disk default for new agents. Choose the mode that matches how you intend to operate Nora.
+`PLATFORM_MODE` sets how careful Nora is about the people who can reach it. Use `selfhosted` (the default) when you know your users. Use `paas`, called hosted mode in the product, when people you do not know can sign up.
 
-![Settings — subscription / platform-mode card at the bottom of the Settings page](/images/configuration/platform-modes-toggle.png)
+Limits are separate from the mode. In both modes every limit is optional, and nothing is limited until you set one.
 
 <Note>
-  You can check which mode is currently active by calling the `/config/platform` endpoint on your
-  backend API. It returns a JSON object with the current `mode` value.
+  Call `GET /api/config/platform` to see the active `mode` and the limits the operator set.
 </Note>
 
 ## Comparing modes
 
-|                              | Self-hosted                                | PaaS                                                                                                      |
-| ---------------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| **`PLATFORM_MODE` value**    | `selfhosted`                               | `paas`                                                                                                    |
-| **Resource limits**          | Request values capped by operator env vars | Per-agent specs use operator-managed platform defaults; plan tiers control agent count                    |
-| **Billing**                  | None                                       | Stripe (when `BILLING_ENABLED=true`)                                                                      |
-| **Agent limit source**       | `MAX_AGENTS` env var                       | Subscription plan                                                                                         |
-| **vCPU / RAM / disk source** | `MAX_VCPU`, `MAX_RAM_MB`, `MAX_DISK_GB`    | Platform-wide deployment defaults (Admin Settings), shared across all plan tiers                          |
-| **Free tier**                | All users share operator limits            | Automatic free plan (3 agents; compute comes from the platform deployment defaults, not a per-plan value) |
-| **Remote Docker registries** | Personal and platform hosts                | Unavailable                                                                                               |
+|                                             | Self-hosted                                      | Hosted mode                                                         |
+| ------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------- |
+| **`PLATFORM_MODE` value**                   | `selfhosted`                                     | `paas`                                                              |
+| **First administrator**                     | Can be claimed at `/signup` on an empty database | Must be set with `DEFAULT_ADMIN_EMAIL` and `DEFAULT_ADMIN_PASSWORD` |
+| **Signup challenge**                        | Optional                                         | Required while signup is on                                         |
+| **Remote Docker hosts**                     | Available                                        | Off, except to stop or delete existing agents                       |
+| **External agents**                         | Can use private network addresses                | Public addresses only                                               |
+| **Live migration from a running container** | Available                                        | Off                                                                 |
+| **Limits**                                  | Optional                                         | Optional                                                            |
 
-## Self-hosted mode
-
-Self-hosted is the default mode. When `PLATFORM_MODE=selfhosted`, Nora reads a set of maximum resource values from environment variables and enforces them for every user on the platform. There is no billing system involved.
-
-```bash theme={null}
-PLATFORM_MODE=selfhosted
-```
-
-### Configuring resource limits
-
-Set the following variables to define what users can allocate when deploying agents:
-
-```bash theme={null}
-MAX_VCPU=16
-MAX_RAM_MB=32768
-MAX_DISK_GB=500
-MAX_AGENTS=50
-```
-
-| Variable      | Default | Description                                                                           |
-| ------------- | ------- | ------------------------------------------------------------------------------------- |
-| `MAX_VCPU`    | `16`    | Maximum vCPUs any user may allocate to a single agent.                                |
-| `MAX_RAM_MB`  | `32768` | Maximum RAM in megabytes (32 GB default).                                             |
-| `MAX_DISK_GB` | `500`   | Maximum requested `disk_gb`; actual storage enforcement depends on the deploy target. |
-| `MAX_AGENTS`  | `50`    | Maximum number of agents a single user may deploy.                                    |
-
-<Tip>
-  Size these limits to your host's available capacity. On a modest server, reducing `MAX_VCPU` and
-  `MAX_RAM_MB` prevents any single user from exhausting shared resources.
-</Tip>
-
-When a user reaches `MAX_AGENTS`, the deployment request is rejected with the message:
-
-> Agent limit reached (N/N). Contact your administrator.
-
-To increase the limit, update `MAX_AGENTS` in your `.env` and restart the stack.
-
-## PaaS mode
-
-PaaS mode is designed for operators who want to offer Nora as a hosted service with metered billing. When `PLATFORM_MODE=paas`, Stripe billing applies plan-specific agent-count and managed-backup entitlements. New-agent compute specs come from the operator-managed platform deployment defaults rather than the user's plan tier.
+## Hosted mode
 
 ```bash theme={null}
 PLATFORM_MODE=paas
-BILLING_ENABLED=true
 ```
 
-### Plan tiers
+Before you open an instance to people you do not know:
 
-Three tiers are defined in the billing module:
+1. Set a secure bootstrap administrator. An empty database refuses to start without one.
+2. Configure Turnstile or reCAPTCHA. See [Public signup availability and abuse protection](/configuration/environment-variables#public-signup-availability-and-abuse-protection).
+3. Set the limits below. Without them, anyone who signs up can create as many agents as they like, each as large as the deploy target allows.
 
-| Plan         | Agents |
-| ------------ | ------ |
-| `free`       | 3      |
-| `pro`        | 10     |
-| `enterprise` | 100    |
+## Limits
 
-<Note>
-  vCPU, RAM, and disk are not differentiated by plan tier. Every PaaS subscription receives the
-  platform-wide deployment defaults (`default_vcpu` / `default_ram_mb` / `default_disk_gb`)
-  configured in Admin Settings — only the per-tier agent limit (and managed-backup limits) differ.
-  The shipped fallback defaults are 1 vCPU / 1024 MB / 10 GB.
-</Note>
-
-New users are automatically placed on the `free` plan when they first deploy an agent.
-
-### Required Stripe variables
-
-You must configure all four Stripe variables before enabling billing:
+Set any of these in `.env` and restart the stack. Leave a value blank for no limit.
 
 ```bash theme={null}
-STRIPE_SECRET_KEY=sk_live_...
-STRIPE_WEBHOOK_SECRET=whsec_...
-STRIPE_PRICE_PRO=price_...
-STRIPE_PRICE_ENTERPRISE=price_...
+MAX_VCPU=4
+MAX_RAM_MB=8192
+MAX_DISK_GB=50
+MAX_AGENTS=3
 ```
 
-| Variable                  | Description                                                                                   |
-| ------------------------- | --------------------------------------------------------------------------------------------- |
-| `STRIPE_SECRET_KEY`       | Your Stripe secret key. Use `sk_test_...` during development and `sk_live_...` in production. |
-| `STRIPE_WEBHOOK_SECRET`   | Webhook signing secret from the Stripe dashboard, used to verify incoming events.             |
-| `STRIPE_PRICE_PRO`        | Stripe Price ID for the Pro plan.                                                             |
-| `STRIPE_PRICE_ENTERPRISE` | Stripe Price ID for the Enterprise plan.                                                      |
+| Variable                      | Blank means | What it limits                                                                         |
+| ----------------------------- | ----------- | -------------------------------------------------------------------------------------- |
+| `MAX_VCPU`                    | No limit    | vCPUs a user can choose for one agent.                                                 |
+| `MAX_RAM_MB`                  | No limit    | Memory a user can choose for one agent, in MB.                                         |
+| `MAX_DISK_GB`                 | No limit    | Requested `disk_gb` for one agent. Actual enforcement depends on the deploy target.    |
+| `MAX_AGENTS`                  | No limit    | Agents each user can own.                                                              |
+| `NORA_BACKUP_LIMIT_PER_AGENT` | No limit    | Managed backups each agent can have.                                                   |
+| `NORA_BACKUP_STORAGE_MB`      | No limit    | Managed backup storage for each user, in MB.                                           |
+| `NORA_BACKUP_RETENTION_DAYS`  | 30 days     | Days before a managed backup is deleted. `0` keeps backups until someone deletes them. |
 
-<Warning>
-  Set `BILLING_ENABLED=false` while testing in PaaS mode. With billing disabled, users in PaaS mode
-  can deploy unlimited agents and the Stripe limit enforcement is bypassed. Only set
-  `BILLING_ENABLED=true` when your Stripe integration is fully configured and tested.
-</Warning>
+A value that is not a whole number stops Nora at startup, so a typo cannot remove a limit without you noticing.
 
-### How billing enforcement works
+A size request above `MAX_VCPU`, `MAX_RAM_MB`, or `MAX_DISK_GB` is reduced to the limit. These limits apply to each agent, not to a user's total, and changing one does not resize agents that already exist.
 
-When `PLATFORM_MODE=paas` and `BILLING_ENABLED=true`:
+### Limits for one user
 
-1. Each deployment request checks the user's active subscription plan.
-2. If the user has no subscription, a free-tier record is created automatically.
-3. If the user has reached their plan's agent limit, the deployment is rejected with an upgrade prompt.
-4. Successful Stripe Checkout completions create or update the subscription via webhook.
-5. Canceled subscriptions downgrade the user to the free plan automatically.
+An administrator can set a different agent limit, backup count, backup storage, or backup retention for one user under **Admin → Users**, or turn that user's managed backups off. Nora uses the first of these that is set:
+
+1. The administrator's value for that user.
+2. The value in `.env`.
+3. No limit.
+
+Administrator accounts skip the `.env` agent and backup limits unless a value is set for them. A user's own value can be higher or lower than the one in `.env`.
+
+### When a limit is reached
+
+Users see their limits and usage in **Settings → Usage & Limits**, or through `GET /api/limits`. A request over a limit returns `403` with one of these codes:
+
+| Code                           | Meaning                                                   |
+| ------------------------------ | --------------------------------------------------------- |
+| `agent_limit_reached`          | The user owns as many agents as they are allowed.         |
+| `backup_limit_reached`         | The agent has as many managed backups as it is allowed.   |
+| `backup_storage_limit_reached` | The user's managed backups fill their storage limit.      |
+| `managed_backups_disabled`     | An administrator turned managed backups off for the user. |
 
 ## Switching modes
 
-To switch from `selfhosted` to `paas` (or back), update `PLATFORM_MODE` in your `.env` and restart the stack:
-
-```bash theme={null}
-# In .env
-PLATFORM_MODE=paas
-BILLING_ENABLED=true
-```
+Update `PLATFORM_MODE` in `.env` and restart the stack:
 
 ```bash theme={null}
 docker compose up -d
@@ -142,6 +94,5 @@ docker compose up -d
   operations. Existing records remain visible, and authorized users retain only **Stop** or
   **Delete** cleanup for an already-running remote workload when the original trusted SSH pin is
   still stored. Other operations require switching back to `selfhosted`. Docker, Kubernetes, and
-  Proxmox agent records are otherwise retained; the new mode controls which future operations and
-  deployment limits are accepted.
+  Proxmox agents are otherwise unaffected.
 </Warning>

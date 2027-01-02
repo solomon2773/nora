@@ -7,6 +7,8 @@ const DEFAULT_DEPLOYMENT_DEFAULTS = Object.freeze({
   ram_mb: 1024,
   disk_gb: 10,
 });
+// Agent sizes are stored in 32-bit integer columns.
+const MAX_RESOURCE_VALUE = 2147483647;
 const DEFAULT_SYSTEM_BANNER = Object.freeze({
   enabled: false,
   severity: "warning",
@@ -55,41 +57,6 @@ const DEFAULT_SMTP_SETTINGS = Object.freeze({
   smtpFromName: "Nora",
 });
 
-const BACKUP_PLAN_KEYS = Object.freeze(["free", "pro", "enterprise"]);
-const DEFAULT_BACKUP_PLAN_LIMITS = Object.freeze({
-  free: Object.freeze({
-    managed_backups_enabled: false,
-    backup_limit_per_agent: 0,
-    backup_storage_mb: 0,
-    backup_retention_days: 0,
-  }),
-  pro: Object.freeze({
-    managed_backups_enabled: true,
-    backup_limit_per_agent: 5,
-    backup_storage_mb: 5120,
-    backup_retention_days: 30,
-  }),
-  enterprise: Object.freeze({
-    managed_backups_enabled: true,
-    backup_limit_per_agent: 30,
-    backup_storage_mb: 102400,
-    backup_retention_days: 180,
-  }),
-});
-
-// Logging control plane: per-plan RETENTION CEILINGS — the maximum
-// number of days a workspace's `workspace_log_settings` value may be clamped
-// to. This is a ceiling, not the per-workspace value itself (that lives in
-// `workspace_log_settings` — the knob
-// tenants actually use). Mirrors DEFAULT_BACKUP_PLAN_LIMITS/BACKUP_PLAN_KEYS
-// exactly, including the same three plan tiers, so admins configure both
-// from one consistent mental model.
-const LOG_RETENTION_PLAN_KEYS = BACKUP_PLAN_KEYS;
-const DEFAULT_LOG_RETENTION_PLAN_LIMITS = Object.freeze({
-  free: Object.freeze({ log_retention_ceiling_days: 7 }),
-  pro: Object.freeze({ log_retention_ceiling_days: 30 }),
-  enterprise: Object.freeze({ log_retention_ceiling_days: 90 }),
-});
 const SYSTEM_BANNER_SEVERITIES = new Set(["warning", "critical"]);
 const SUPPORTED_LOCALE_SET = new Set(SUPPORTED_LOCALES);
 const AGENT_HUB_SHARE_TARGETS = new Set(["internal", "community", "both"]);
@@ -186,19 +153,6 @@ function normalizeBackupFrequency(
   return BACKUP_SCHEDULE_FREQUENCIES.has(normalized) ? normalized : fallback;
 }
 
-function parseJsonObject(value, fallback = {}) {
-  if (value == null) return fallback;
-  if (typeof value === "string") {
-    try {
-      const parsed = JSON.parse(value);
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : fallback;
-    } catch {
-      return fallback;
-    }
-  }
-  return typeof value === "object" && !Array.isArray(value) ? value : fallback;
-}
-
 // Backup settings normalization
 
 function normalizeBackupSettings(input = {}, fallback = DEFAULT_BACKUP_SETTINGS) {
@@ -270,163 +224,14 @@ function normalizeBackupSettings(input = {}, fallback = DEFAULT_BACKUP_SETTINGS)
   };
 }
 
-function normalizeBackupPlanLimitEntry(input = {}, fallback = {}) {
-  return {
-    managed_backups_enabled: parseBoolean(
-      input.managed_backups_enabled ?? input.managedBackupsEnabled,
-      fallback.managed_backups_enabled,
-    ),
-    backup_limit_per_agent:
-      parseInteger(input.backup_limit_per_agent ?? input.backupLimitPerAgent) ??
-      fallback.backup_limit_per_agent,
-    backup_storage_mb:
-      parseInteger(input.backup_storage_mb ?? input.backupStorageMb) ?? fallback.backup_storage_mb,
-    backup_retention_days:
-      parseInteger(input.backup_retention_days ?? input.backupRetentionDays) ??
-      fallback.backup_retention_days,
-  };
-}
-
-// Read-side normalize: forgive on missing/malformed input by falling back to
-// DEFAULT_BACKUP_PLAN_LIMITS per-key. Callers pass the raw JSONB value from
-// the platform_settings.backup_plan_limits column (or null/undefined for
-// the default-only path).
-function normalizeBackupPlanLimits(input) {
-  const source = parseJsonObject(input, {});
-  return BACKUP_PLAN_KEYS.reduce((limits, plan) => {
-    limits[plan] = normalizeBackupPlanLimitEntry(
-      source[plan] || {},
-      DEFAULT_BACKUP_PLAN_LIMITS[plan],
-    );
-    return limits;
-  }, {});
-}
-
-// Logging control plane: per-plan retention ceiling normalization, mirroring
-// normalizeBackupPlanLimitEntry/normalizeBackupPlanLimits exactly.
-
-function normalizeLogRetentionPlanLimitEntry(input = {}, fallback = {}) {
-  return {
-    log_retention_ceiling_days:
-      parseInteger(input.log_retention_ceiling_days ?? input.logRetentionCeilingDays) ??
-      fallback.log_retention_ceiling_days,
-  };
-}
-
-function normalizeLogRetentionPlanLimits(input) {
-  const source = parseJsonObject(input, {});
-  return LOG_RETENTION_PLAN_KEYS.reduce((limits, plan) => {
-    limits[plan] = normalizeLogRetentionPlanLimitEntry(
-      source[plan] || {},
-      DEFAULT_LOG_RETENTION_PLAN_LIMITS[plan],
-    );
-    return limits;
-  }, {});
-}
-
-function parseRequiredLogRetentionPlanLimits(input = {}) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    const error = new Error("log retention plan limits payload must be an object");
-    error.statusCode = 400;
-    throw error;
-  }
-
-  const plans = parseJsonObject(
-    input.plans ?? input.logRetentionPlanLimits ?? input.log_retention_plan_limits,
-    {},
-  );
-  return LOG_RETENTION_PLAN_KEYS.reduce((limits, plan) => {
-    const entry = plans[plan];
-    if (entry == null) {
-      limits[plan] = { ...DEFAULT_LOG_RETENTION_PLAN_LIMITS[plan] };
-      return limits;
-    }
-    if (typeof entry !== "object" || Array.isArray(entry)) {
-      const error = new Error(`${plan} entry must be an object`);
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const ceilingDays = parseInteger(
-      entry.log_retention_ceiling_days ?? entry.logRetentionCeilingDays,
-    );
-    if (!Number.isSafeInteger(ceilingDays) || ceilingDays < 1) {
-      const error = new Error(
-        `${plan}.log_retention_ceiling_days must be an integer that is 1 or greater`,
-      );
-      error.statusCode = 400;
-      throw error;
-    }
-
-    limits[plan] = { log_retention_ceiling_days: ceilingDays };
-    return limits;
-  }, {});
-}
-
 /**
- * Return the platform-wide log retention ceiling in days. In `selfhosted`
- * mode this is a flat environment-configured value — there is no billing
- * tier to key off of — mirroring exactly how `billing.ts`'s
- * `SELFHOSTED_LIMITS.backup_retention_days` resolves
- * (`parseInt(process.env.NORA_BACKUP_RETENTION_DAYS || "30", 10)`). In `paas`
- * mode the ceiling is looked up per plan from the admin-configurable
- * `log_retention_plan_limits` platform_settings column, falling back to
- * `DEFAULT_LOG_RETENTION_PLAN_LIMITS` for an unknown/missing plan.
+ * Return the platform-wide log retention ceiling in days, in both platform
+ * modes. Workspaces can keep logs for less time, never longer.
  *
- * @param {string} [plan="free"] - Billing plan key; ignored in selfhosted mode.
  * @returns {Promise<number>} Retention ceiling in days.
  */
-async function getLogRetentionCeilingDays(plan = "free") {
-  const platformMode = (process.env.PLATFORM_MODE || "selfhosted").toLowerCase();
-  if (platformMode !== "paas") {
-    return parseInt(process.env.NORA_LOG_RETENTION_CEILING_DAYS || "30", 10);
-  }
-  const limits = await getLogRetentionPlanLimits();
-  const key = LOG_RETENTION_PLAN_KEYS.includes(plan) ? plan : "free";
-  return limits[key].log_retention_ceiling_days;
-}
-
-async function getLogRetentionPlanLimits() {
-  const result = await db.query(
-    `SELECT log_retention_plan_limits
-       FROM platform_settings
-      WHERE singleton = TRUE
-      LIMIT 1`,
-  );
-  return normalizeLogRetentionPlanLimits(result.rows[0]?.log_retention_plan_limits);
-}
-
-/**
- * Validate and replace per-plan log retention ceilings in one statement,
- * mirroring `updateBackupPlanLimits` exactly.
- *
- * @param {Object} [input={}] - Plan retention ceiling settings.
- * @returns {Promise<Object>} Normalized previous and next plan limits.
- */
-async function updateLogRetentionPlanLimits(input = {}) {
-  const next = parseRequiredLogRetentionPlanLimits(input);
-  const result = await db.query(
-    `WITH prev AS (
-       SELECT log_retention_plan_limits AS old_limits
-         FROM platform_settings
-        WHERE singleton = TRUE
-     )
-     INSERT INTO platform_settings(singleton, log_retention_plan_limits, updated_at)
-     VALUES(TRUE, $1, NOW())
-     ON CONFLICT (singleton) DO UPDATE SET
-       log_retention_plan_limits = EXCLUDED.log_retention_plan_limits,
-       updated_at = NOW()
-     RETURNING
-       log_retention_plan_limits AS next_limits,
-       (SELECT old_limits FROM prev) AS previous_limits`,
-    [JSON.stringify(next)],
-  );
-
-  const row = result.rows[0] || {};
-  return {
-    previous: normalizeLogRetentionPlanLimits(row.previous_limits),
-    next: normalizeLogRetentionPlanLimits(row.next_limits || next),
-  };
+async function getLogRetentionCeilingDays() {
+  return parseInt(process.env.NORA_LOG_RETENTION_CEILING_DAYS || "30", 10);
 }
 
 function maskSecret(value) {
@@ -564,12 +369,21 @@ function resolvePreferredLocale(
   return normalizeLocale(preferredLocale, normalizeLocale(defaultLocale));
 }
 
+/**
+ * Keep an agent's size inside the optional platform limits. A null or missing
+ * limit means no limit, so the value is only bounded by what the database
+ * column can hold.
+ *
+ * @param {Object} [defaults={}] - Requested vCPU, memory, and disk values.
+ * @param {Object} [limits={}] - Optional maximum values.
+ * @returns {Object} Bounded vCPU, memory, and disk values.
+ */
 function clampDeploymentDefaults(defaults = {}, limits = {}) {
   const normalized = normalizeDeploymentDefaults(defaults);
   return {
-    vcpu: clampInteger(normalized.vcpu, 1, limits.max_vcpu),
-    ram_mb: clampInteger(normalized.ram_mb, 512, limits.max_ram_mb),
-    disk_gb: clampInteger(normalized.disk_gb, 1, limits.max_disk_gb),
+    vcpu: clampInteger(normalized.vcpu, 1, limits.max_vcpu ?? MAX_RESOURCE_VALUE),
+    ram_mb: clampInteger(normalized.ram_mb, 512, limits.max_ram_mb ?? MAX_RESOURCE_VALUE),
+    disk_gb: clampInteger(normalized.disk_gb, 1, limits.max_disk_gb ?? MAX_RESOURCE_VALUE),
   };
 }
 
@@ -881,86 +695,6 @@ function parseRequiredBackupSettings(input = {}) {
       6,
     ),
   };
-}
-
-function parseRequiredBackupPlanLimits(input = {}) {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    const error = new Error("backup plan limits payload must be an object");
-    error.statusCode = 400;
-    throw error;
-  }
-
-  const plans = parseJsonObject(
-    input.plans ?? input.backupPlanLimits ?? input.backup_plan_limits,
-    {},
-  );
-  return BACKUP_PLAN_KEYS.reduce((limits, plan) => {
-    const entry = plans[plan];
-    // A missing tier in the payload inherits defaults — admins don't have to
-    // resend every tier on each PUT. A present-but-malformed tier is
-    // rejected loudly so admins notice the typo.
-    if (entry == null) {
-      limits[plan] = { ...DEFAULT_BACKUP_PLAN_LIMITS[plan] };
-      return limits;
-    }
-    if (typeof entry !== "object" || Array.isArray(entry)) {
-      const error = new Error(`${plan} entry must be an object`);
-      error.statusCode = 400;
-      throw error;
-    }
-
-    const managedBackupsEnabled = parseBoolean(
-      entry.managed_backups_enabled ?? entry.managedBackupsEnabled,
-      DEFAULT_BACKUP_PLAN_LIMITS[plan].managed_backups_enabled,
-    );
-    const backupLimitPerAgent = parseInteger(
-      entry.backup_limit_per_agent ?? entry.backupLimitPerAgent,
-    );
-    const backupStorageMb = parseInteger(entry.backup_storage_mb ?? entry.backupStorageMb);
-    const backupRetentionDays = parseInteger(
-      entry.backup_retention_days ?? entry.backupRetentionDays,
-    );
-
-    for (const [field, value] of [
-      ["backup_limit_per_agent", backupLimitPerAgent],
-      ["backup_storage_mb", backupStorageMb],
-      ["backup_retention_days", backupRetentionDays],
-    ]) {
-      if (!Number.isSafeInteger(value) || value < 0) {
-        const error = new Error(`${plan}.${field} must be an integer that is 0 or greater`);
-        error.statusCode = 400;
-        throw error;
-      }
-    }
-
-    // Catch the foot-gun where an admin enables the tier but zeroes out one
-    // of the limits — that silently bricks every tenant on the tier because
-    // capacity checks reject every backup. Either disable the tier or set
-    // real limits.
-    if (managedBackupsEnabled) {
-      for (const [field, value] of [
-        ["backup_limit_per_agent", backupLimitPerAgent],
-        ["backup_storage_mb", backupStorageMb],
-        ["backup_retention_days", backupRetentionDays],
-      ]) {
-        if (value === 0) {
-          const error = new Error(
-            `${plan}.${field} must be greater than 0 when managed_backups_enabled is true`,
-          );
-          error.statusCode = 400;
-          throw error;
-        }
-      }
-    }
-
-    limits[plan] = {
-      managed_backups_enabled: managedBackupsEnabled,
-      backup_limit_per_agent: backupLimitPerAgent,
-      backup_storage_mb: backupStorageMb,
-      backup_retention_days: backupRetentionDays,
-    };
-    return limits;
-  }, {});
 }
 
 function parseRequiredAgentHubSettings(input = {}) {
@@ -1302,53 +1036,6 @@ async function getBackupStorageConfig() {
   };
 }
 
-async function getBackupPlanLimits() {
-  const result = await db.query(
-    `SELECT backup_plan_limits
-       FROM platform_settings
-      WHERE singleton = TRUE
-      LIMIT 1`,
-  );
-
-  return normalizeBackupPlanLimits(result.rows[0]?.backup_plan_limits);
-}
-
-/**
- * Validate and replace plan backup limits in one statement, returning the
- * statement snapshot's previous value and the persisted next value.
- *
- * @param {Object} [input={}] - Plan entitlement settings.
- * @returns {Promise<Object>} Normalized previous and next plan limits.
- */
-async function updateBackupPlanLimits(input = {}) {
-  const next = parseRequiredBackupPlanLimits(input);
-  // The CTE and UPSERT keep each request to one statement. `previous` comes
-  // from that statement's snapshot, so concurrent writers may report the same
-  // pre-write value even though their updates serialize on the singleton row.
-  const result = await db.query(
-    `WITH prev AS (
-       SELECT backup_plan_limits AS old_limits
-         FROM platform_settings
-        WHERE singleton = TRUE
-     )
-     INSERT INTO platform_settings(singleton, backup_plan_limits, updated_at)
-     VALUES(TRUE, $1, NOW())
-     ON CONFLICT (singleton) DO UPDATE SET
-       backup_plan_limits = EXCLUDED.backup_plan_limits,
-       updated_at = NOW()
-     RETURNING
-       backup_plan_limits AS next_limits,
-       (SELECT old_limits FROM prev) AS previous_limits`,
-    [JSON.stringify(next)],
-  );
-
-  const row = result.rows[0] || {};
-  return {
-    previous: normalizeBackupPlanLimits(row.previous_limits),
-    next: normalizeBackupPlanLimits(row.next_limits || next),
-  };
-}
-
 /**
  * Validate and persist backup storage settings, encrypting supplied credentials
  * while preserving or explicitly clearing existing secrets as requested.
@@ -1606,49 +1293,39 @@ async function updateAgentHubSettings(settings = {}) {
 module.exports = {
   DEFAULT_DEPLOYMENT_DEFAULTS,
   DEFAULT_AGENT_HUB_SETTINGS,
-  DEFAULT_BACKUP_PLAN_LIMITS,
   DEFAULT_BACKUP_SETTINGS,
   DEFAULT_LANGUAGE_SETTINGS,
-  DEFAULT_LOG_RETENTION_PLAN_LIMITS,
   DEFAULT_SMTP_SETTINGS,
   DEFAULT_SYSTEM_BANNER,
   AGENT_HUB_SHARE_TARGETS,
-  BACKUP_PLAN_KEYS,
   BACKUP_SCHEDULE_FREQUENCIES,
   BACKUP_STORAGE_BACKENDS,
-  LOG_RETENTION_PLAN_KEYS,
   SYSTEM_BANNER_SEVERITIES,
   SUPPORTED_LOCALES,
   clampDeploymentDefaults,
   getAgentHubSettings,
   getAgentHubSourceApiKey,
-  getBackupPlanLimits,
   getBackupSettings,
   getBackupStorageConfig,
   getDeploymentDefaults,
   getLanguageSettings,
   getLogRetentionCeilingDays,
-  getLogRetentionPlanLimits,
   getSmtpDeliveryConfig,
   getSmtpSettings,
   getSystemBanner,
   isSystemBannerFeatureEnabled,
   normalizeAgentHubSettings,
-  normalizeBackupPlanLimits,
   normalizeBackupSettings,
   normalizeDeploymentDefaults,
   normalizeLanguageSettings,
   normalizeLocale,
-  normalizeLogRetentionPlanLimits,
   normalizeSmtpSettings,
   normalizeSystemBanner,
   parseRequiredAgentHubSettings,
-  parseRequiredBackupPlanLimits,
   parseRequiredBackupSettings,
   parseRequiredDeploymentDefaults,
   parseRequiredLanguageSettings,
   parseRequiredLocale,
-  parseRequiredLogRetentionPlanLimits,
   parseRequiredSmtpSettings,
   parseRequiredSystemBanner,
   resolveBackupSettingsPayload,
@@ -1657,11 +1334,9 @@ module.exports = {
   resolvePreferredLocale,
   resolveSystemBannerPayload,
   updateAgentHubSettings,
-  updateBackupPlanLimits,
   updateBackupSettings,
   updateDeploymentDefaults,
   updateLanguageSettings,
-  updateLogRetentionPlanLimits,
   updateSmtpSettings,
   updateSystemBanner,
 };

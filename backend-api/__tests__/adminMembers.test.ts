@@ -31,12 +31,6 @@ jest.mock("../monitoring", () => ({
   getMetrics: jest.fn().mockResolvedValue({}),
   getRecentEvents: jest.fn().mockResolvedValue([]),
 }));
-jest.mock("../billing", () => ({
-  BILLING_ENABLED: false,
-  PLATFORM_MODE: "selfhosted",
-  enforceLimits: jest.fn().mockResolvedValue({ allowed: true }),
-  getSubscription: jest.fn().mockResolvedValue({ plan: "selfhosted" }),
-}));
 
 const app = require("../server");
 const adminToken = jwt.sign({ id: "admin-1", role: "admin" }, JWT_SECRET, { expiresIn: "1h" });

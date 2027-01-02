@@ -101,15 +101,15 @@ warning state, and retry the restore.
 
 ## Retention and limits
 
-Two settings cap storage usage:
+These settings bound managed backups:
 
-| Setting                       | Default | What it bounds                                                                 |
-| ----------------------------- | ------- | ------------------------------------------------------------------------------ |
-| `NORA_BACKUP_LIMIT_PER_AGENT` | `10`    | Max backups retained per agent. Older entries are pruned automatically.        |
-| `NORA_BACKUP_STORAGE_MB`      | `51200` | Soft cap on total backup storage. Workspace creation is gated on this cap.     |
-| `NORA_BACKUP_RETENTION_DAYS`  | `30`    | Days to keep expired/scheduled backups before background pruning removes them. |
+| Setting                       | Default  | What it bounds                                                                 |
+| ----------------------------- | -------- | ------------------------------------------------------------------------------ |
+| `NORA_BACKUP_LIMIT_PER_AGENT` | No limit | Backups per agent. New backups are refused at the limit; older ones are kept.  |
+| `NORA_BACKUP_STORAGE_MB`      | No limit | Backup storage per user, in MB. New backups are refused at the limit.          |
+| `NORA_BACKUP_RETENTION_DAYS`  | `30`     | Days before a backup is deleted. `0` keeps backups until someone deletes them. |
 
-PaaS deployments override these per subscription tier. See [Platform modes](/configuration/platform-modes).
+An administrator can set different values for one user, or turn that user's managed backups off, under **Admin → Users**. See [Limits](/configuration/platform-modes#limits).
 
 ## Permissions
 

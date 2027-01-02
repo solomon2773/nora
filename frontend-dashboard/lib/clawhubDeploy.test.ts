@@ -5,6 +5,7 @@ import {
   clearDeployDraft,
   DEPLOY_DRAFT_STORAGE_KEY,
   loadDeployDraft,
+  normalizeDeployDraftResources,
   saveDeployDraft,
   type DeployDraft,
   type DeployHermesSkill,
@@ -460,4 +461,18 @@ test("hermes skill sanitizer drops invalid, ref-less, reserved, and duplicate en
   } finally {
     storage.restore();
   }
+});
+
+test("normalizeDeployDraftResources applies only the limits that are set", () => {
+  const draft = createDraft({ vcpu: 64, ramMb: 262144, diskGb: 4000 });
+
+  assert.deepEqual(normalizeDeployDraftResources(draft), {
+    vcpu: 64,
+    ramMb: 262144,
+    diskGb: 4000,
+  });
+  assert.deepEqual(
+    normalizeDeployDraftResources(draft, { maxVcpu: null, maxRamMb: 4096, maxDiskGb: 500 }),
+    { vcpu: 64, ramMb: 4096, diskGb: 500 },
+  );
 });

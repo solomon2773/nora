@@ -1,10 +1,9 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, type ReactNode } from "react";
 import Layout from "../../components/layout/Layout";
 import LLMSetupWizard from "../../components/agents/LLMSetupWizard";
 import {
   User,
   Lock,
-  CreditCard,
   Link2,
   Trash2,
   Save,
@@ -27,51 +26,27 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/router";
 import { fetchWithAuth } from "../../lib/api";
+import { describeLimitSource, formatLimit, formatMemoryLimit } from "../../lib/limits";
 import { LOCALE_LABELS, LOCALES, normalizeLocale, useI18n } from "../../lib/i18n";
 import { useToast } from "../../components/Toast";
 import ActivationChecklist from "../../components/onboarding/ActivationChecklist";
 
 const NORA_REPO_URL = "https://github.com/solomon2773/nora";
 
-function formatPlanLabel(plan, { selfHosted = false } = {}) {
-  const normalized = String(plan || "free")
-    .trim()
-    .toLowerCase();
-  if (selfHosted || normalized === "selfhosted") return "Self-hosted";
-  if (!normalized) return "Free";
-  return normalized.charAt(0).toUpperCase() + normalized.slice(1);
-}
-
-function formatAgentCap(limit, isUnlimited) {
-  if (isUnlimited) return "Unlimited";
-  if (Number.isInteger(limit)) return String(limit);
-  return "—";
-}
-
-function describeAgentCapSource(source) {
-  switch (source) {
-    case "admin_override":
-      return "Admin override";
-    case "admin_default_unlimited":
-      return "Admin default";
-    case "default":
-    default:
-      return "Default user cap";
-  }
-}
-
-function formatDefaultAgentCap(role, baseAgentLimit) {
-  if (role === "admin") return "Unlimited";
-  if (Number.isInteger(baseAgentLimit)) return String(baseAgentLimit);
-  return "—";
+function LimitTile({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="bg-slate-50 rounded-xl p-3 text-center">
+      <p className="text-xl font-black text-slate-900">{value}</p>
+      <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">{label}</p>
+    </div>
+  );
 }
 
 export default function SettingsPage() {
   const router = useRouter();
   const { defaultLocale } = useI18n();
   const [profile, setProfile] = useState(null);
-  const [subscription, setSubscription] = useState(null);
-  const [platformConfig, setPlatformConfig] = useState(null);
+  const [limits, setLimits] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [passwords, setPasswords] = useState({ current: "", new: "", confirm: "" });
@@ -93,20 +68,16 @@ export default function SettingsPage() {
   useEffect(() => {
     Promise.all([
       fetchWithAuth("/api/auth/me").then((r) => r.json()),
-      fetchWithAuth("/api/billing/subscription")
-        .then((r) => r.json())
+      fetchWithAuth("/api/limits")
+        .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
-      fetch("/api/config/platform")
-        .then((r) => r.json())
-        .catch(() => ({ mode: "selfhosted" })),
       fetchWithAuth("/api/agent-hub/api-keys")
         .then((r) => (r.ok ? r.json() : []))
         .catch(() => []),
     ])
-      .then(([p, s, c, hubKeys]) => {
+      .then(([p, l, hubKeys]) => {
         setProfile(p);
-        setSubscription(s);
-        setPlatformConfig(c);
+        setLimits(l);
         setAgentHubKeys(Array.isArray(hubKeys) ? hubKeys : []);
         setNameInput(p?.name || "");
         setLoading(false);
@@ -114,7 +85,6 @@ export default function SettingsPage() {
       .catch(() => setLoading(false));
   }, []);
 
-  const isSelfHosted = platformConfig?.mode !== "paas";
   const isEmailAuth = !profile?.provider || profile.provider === "email";
 
   async function handleAvatarChange(e) {
@@ -317,16 +287,6 @@ export default function SettingsPage() {
     setSaving(false);
   }
 
-  async function handleManageBilling() {
-    try {
-      const res = await fetchWithAuth("/api/billing/portal", { method: "POST" });
-      const data = await res.json();
-      if (data.url) window.location.href = data.url;
-    } catch {
-      toast.error("Could not open billing portal");
-    }
-  }
-
   if (loading) {
     return (
       <Layout>
@@ -337,15 +297,6 @@ export default function SettingsPage() {
     );
   }
 
-  const plan = subscription?.plan || "free";
-  const planLabel = formatPlanLabel(plan, { selfHosted: isSelfHosted });
-  const effectiveAgentCap = formatAgentCap(subscription?.agent_limit, subscription?.is_unlimited);
-  const defaultAgentCap = formatDefaultAgentCap(profile?.role, subscription?.base_agent_limit);
-  const agentCapSource = describeAgentCapSource(
-    subscription?.agent_limit_source ||
-      (profile?.role === "admin" ? "admin_default_unlimited" : "default"),
-  );
-  const selfHostedMaxAgents = platformConfig?.selfhosted?.max_agents || 50;
   const memberSince = profile?.created_at
     ? new Date(profile.created_at).toLocaleDateString("en-US", {
         year: "numeric",
@@ -786,198 +737,75 @@ export default function SettingsPage() {
           </section>
         )}
 
-        {/* Billing & Plan — only for PaaS mode */}
-        {!isSelfHosted && (
-          <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center gap-3 mb-4">
-              <CreditCard size={20} className="text-blue-600" />
-              <h2 className="text-lg font-bold text-slate-900">Billing & Plan</h2>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-                  Current Plan
-                </label>
-                <p className="mt-1">
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-black ${
-                      plan === "enterprise"
-                        ? "bg-purple-50 text-purple-600 border border-purple-200"
-                        : plan === "pro"
-                          ? "bg-blue-50 text-blue-600 border border-blue-200"
-                          : "bg-slate-100 text-slate-500"
-                    }`}
-                  >
-                    <Shield size={12} />
-                    {planLabel}
-                  </span>
-                </p>
-              </div>
-              <div>
-                <label className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-                  Effective Agent Cap
-                </label>
-                <p className="text-sm text-slate-900 mt-1 font-semibold">{effectiveAgentCap}</p>
-                <p className="text-[11px] text-slate-400 mt-1">{agentCapSource}</p>
-              </div>
-              <div>
-                <label className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-                  Resources per Agent
-                </label>
-                <p className="text-sm text-slate-900 mt-1">
-                  {subscription?.vcpu || 2} vCPU /{" "}
-                  {subscription?.ram_mb ? subscription.ram_mb / 1024 : 2} GB RAM /{" "}
-                  {subscription?.disk_gb || 20} GB SSD
-                </p>
-              </div>
-              <div>
-                <label className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-                  Status
-                </label>
-                <p className="mt-1">
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-xs font-bold ${
-                      subscription?.status === "active"
-                        ? "bg-green-50 text-green-600 border border-green-200"
-                        : "bg-yellow-50 text-yellow-600 border border-yellow-200"
-                    }`}
-                  >
-                    {subscription?.status || "active"}
-                  </span>
-                </p>
-              </div>
-              <div>
-                <label className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-                  Managed Backups
-                </label>
-                <p className="text-sm text-slate-900 mt-1 font-semibold">
-                  {subscription?.managed_backups_enabled ? "Enabled" : "Manual export only"}
-                </p>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  {subscription?.backup_limit_per_agent == null
-                    ? "Unlimited backups per agent"
-                    : `${subscription?.backup_limit_per_agent || 0} backups per agent`}
-                </p>
-              </div>
-              <div>
-                <label className="text-[10px] text-slate-400 font-bold uppercase tracking-widest">
-                  Backup Storage
-                </label>
-                <p className="text-sm text-slate-900 mt-1 font-semibold">
-                  {subscription?.backup_storage_mb == null
-                    ? "Unlimited"
-                    : `${subscription?.backup_storage_mb || 0} MB`}
-                </p>
-                <p className="text-[11px] text-slate-400 mt-1">
-                  Retention: {subscription?.backup_retention_days || 0} days
-                </p>
-              </div>
-            </div>
-            {subscription?.agent_limit_source === "admin_override" &&
-            ((Number.isInteger(subscription?.base_agent_limit) &&
-              subscription.base_agent_limit !== subscription.agent_limit) ||
-              profile?.role === "admin") ? (
-              <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-                <p className="text-sm font-semibold text-amber-900">Admin override active</p>
-                <p className="mt-1 text-sm text-amber-800">
-                  Your account is capped at {effectiveAgentCap} agents. The default cap for your
-                  role is {defaultAgentCap}.
-                </p>
-              </div>
-            ) : null}
-            {subscription?.is_unlimited ? (
-              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-                <p className="text-sm font-semibold text-slate-900">Admin default</p>
-                <p className="mt-1 text-sm text-slate-600">
-                  Admin accounts are uncapped by default. A finite per-user cap can still be applied
-                  from the admin panel when needed.
-                </p>
-              </div>
-            ) : null}
-            <div className="flex gap-3 pt-4">
-              {plan === "free" && (
-                <a
-                  href="/pricing"
-                  className="flex items-center gap-2 px-6 py-3 bg-blue-600 hover:bg-blue-700 text-sm font-bold text-white rounded-xl transition-all"
-                >
-                  Upgrade Plan
-                  <ExternalLink size={14} />
-                </a>
-              )}
-              {plan !== "free" && (
-                <button
-                  onClick={handleManageBilling}
-                  className="flex items-center gap-2 px-6 py-3 bg-slate-100 hover:bg-slate-200 text-sm font-bold text-slate-900 rounded-xl transition-all"
-                >
-                  Manage Billing
-                  <ExternalLink size={14} />
-                </button>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* Self-Hosted Limits — only for self-hosted mode */}
-        {isSelfHosted && (
-          <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center gap-3 mb-4">
-              <Shield size={20} className="text-blue-600" />
-              <h2 className="text-lg font-bold text-slate-900">Usage & Resource Limits</h2>
-            </div>
-            <p className="text-sm text-slate-400 mb-4">
-              Self-hosted mode — admin accounts are uncapped by default, and all other users default
-              to 3 agents unless an admin sets an override.
-            </p>
-            <div className="mb-4 rounded-xl border border-blue-100 bg-blue-50 px-4 py-4">
-              <p className="text-[10px] text-blue-600 font-bold uppercase tracking-widest">
-                Your agent cap
+        <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+          <div className="flex items-center gap-3 mb-4">
+            <Shield size={20} className="text-blue-600" />
+            <h2 className="text-lg font-bold text-slate-900">Usage & Limits</h2>
+          </div>
+          {limits ? (
+            <>
+              <p className="text-sm text-slate-400 mb-4">
+                Your administrator can limit how many agents and backups you have, and how large
+                each agent can be.
               </p>
-              <p className="mt-2 text-2xl font-black text-slate-900">{effectiveAgentCap}</p>
-              <p className="mt-1 text-sm font-medium text-slate-600">{agentCapSource}</p>
-              {subscription?.agent_limit_source === "admin_override" ? (
-                <p className="mt-2 text-sm text-slate-500">
-                  Default cap for your role is {defaultAgentCap}. The self-hosted finite-cap ceiling
-                  remains {selfHostedMaxAgents} agents.
+              <div className="mb-4 rounded-xl border border-blue-100 bg-blue-50 px-4 py-4">
+                <p className="text-[10px] text-blue-600 font-bold uppercase tracking-widest">
+                  Agents in use
                 </p>
-              ) : null}
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-              <div className="bg-slate-50 rounded-xl p-3 text-center">
-                <p className="text-2xl font-black text-slate-900">{selfHostedMaxAgents}</p>
-                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">
-                  Finite Cap Ceiling
+                <p className="mt-2 text-2xl font-black text-slate-900">
+                  {limits.is_unlimited
+                    ? limits.agents_used
+                    : `${limits.agents_used} / ${limits.agent_limit}`}
+                </p>
+                <p className="mt-1 text-sm font-medium text-slate-600">
+                  {describeLimitSource(limits.agent_limit_source)}
                 </p>
               </div>
-              <div className="bg-slate-50 rounded-xl p-3 text-center">
-                <p className="text-2xl font-black text-slate-900">
-                  {platformConfig?.selfhosted?.max_vcpu || 16}
-                </p>
-                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">
-                  Max vCPU
-                </p>
+              <h3 className="mb-2 text-sm font-bold text-slate-900">Largest size per agent</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {[
+                  ["vCPU", formatLimit(limits.max_vcpu)],
+                  ["Memory", formatMemoryLimit(limits.max_ram_mb)],
+                  ["Disk", formatLimit(limits.max_disk_gb, "GB")],
+                ].map(([label, value]) => (
+                  <LimitTile key={label} label={label} value={value} />
+                ))}
               </div>
-              <div className="bg-slate-50 rounded-xl p-3 text-center">
-                <p className="text-2xl font-black text-slate-900">
-                  {platformConfig?.selfhosted?.max_ram_mb
-                    ? Math.round(platformConfig.selfhosted.max_ram_mb / 1024)
-                    : 32}{" "}
-                  GB
+              <h3 className="mb-2 mt-5 text-sm font-bold text-slate-900">Managed backups</h3>
+              {limits.managed_backups_enabled ? (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <LimitTile
+                    label="Backups per agent"
+                    value={formatLimit(limits.backup_limit_per_agent)}
+                  />
+                  <LimitTile
+                    label="Backup storage"
+                    value={formatMemoryLimit(limits.backup_storage_mb)}
+                  />
+                  <LimitTile
+                    label="Kept for"
+                    value={
+                      limits.backup_retention_days > 0 ? (
+                        <>
+                          {limits.backup_retention_days}{" "}
+                          <span>{limits.backup_retention_days === 1 ? "day" : "days"}</span>
+                        </>
+                      ) : (
+                        "Until deleted"
+                      )
+                    }
+                  />
+                </div>
+              ) : (
+                <p className="text-sm text-slate-500">
+                  Managed backups are turned off for your account. Contact your administrator.
                 </p>
-                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">
-                  Max RAM
-                </p>
-              </div>
-              <div className="bg-slate-50 rounded-xl p-3 text-center">
-                <p className="text-2xl font-black text-slate-900">
-                  {platformConfig?.selfhosted?.max_disk_gb || 500} GB
-                </p>
-                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">
-                  Max Disk
-                </p>
-              </div>
-            </div>
-          </section>
-        )}
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-slate-500">Your limits could not be loaded.</p>
+          )}
+        </section>
 
         <section className="overflow-hidden rounded-2xl border border-brand-cyan/20 bg-brand-ink p-6 shadow-sm">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">

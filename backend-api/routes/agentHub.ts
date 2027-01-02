@@ -2,13 +2,17 @@
 const express = require("express");
 const db = require("../db");
 const { addDeploymentJob } = require("../redisQueue");
-const billing = require("../billing");
+const { PLATFORM_LIMITS, agentLimitResponse, enforceAgentLimit } = require("../limits");
 const agentHubStore = require("../agentHubStore");
 const agentHubApiKeys = require("../agentHubApiKeys");
 const { scanTemplatePayloadForSecrets } = require("../agentHubSafety");
 const { buildAgentHubTemplateUpdate } = require("../agentHubTemplateEdits");
 const { fetchCatalog, fetchListing, submitListing } = require("../agentHubRemote");
-const { getAgentHubSettings, getAgentHubSourceApiKey } = require("../platformSettings");
+const {
+  clampDeploymentDefaults,
+  getAgentHubSettings,
+  getAgentHubSourceApiKey,
+} = require("../platformSettings");
 const snapshots = require("../snapshots");
 const scheduler = require("../scheduler");
 const monitoring = require("../monitoring");
@@ -261,21 +265,15 @@ async function assertRuntimeTargetAvailable(runtimeFields, ownerUserId) {
   return status;
 }
 
-function resolveTemplateSpecs(defaults = {}, subscription = {}) {
-  if (!billing.IS_PAAS) {
-    const lim = billing.SELFHOSTED_LIMITS;
-    return {
-      vcpu: Math.max(1, Math.min(parseInt(defaults.vcpu, 10) || 2, lim.max_vcpu)),
-      ram_mb: Math.max(512, Math.min(parseInt(defaults.ram_mb, 10) || 2048, lim.max_ram_mb)),
-      disk_gb: Math.max(1, Math.min(parseInt(defaults.disk_gb, 10) || 20, lim.max_disk_gb)),
-    };
-  }
-
-  return {
-    vcpu: subscription.vcpu || parseInt(defaults.vcpu, 10) || 2,
-    ram_mb: subscription.ram_mb || parseInt(defaults.ram_mb, 10) || 2048,
-    disk_gb: subscription.disk_gb || parseInt(defaults.disk_gb, 10) || 20,
-  };
+function resolveTemplateSpecs(defaults = {}) {
+  return clampDeploymentDefaults(
+    {
+      vcpu: parseInt(defaults.vcpu, 10) || 2,
+      ram_mb: parseInt(defaults.ram_mb, 10) || 2048,
+      disk_gb: parseInt(defaults.disk_gb, 10) || 20,
+    },
+    PLATFORM_LIMITS,
+  );
 }
 
 async function getOwnedAgent(agentId, userId) {
@@ -775,9 +773,9 @@ router.post(
       return res.status(400).json({ error: "name is required" });
     }
 
-    const limits = await billing.enforceLimits(req.user.id);
-    if (!limits.allowed) {
-      return res.status(402).json({ error: limits.error, subscription: limits.subscription });
+    const limitDecision = await enforceAgentLimit(req.user.id);
+    if (!limitDecision.allowed) {
+      return res.status(403).json(agentLimitResponse(limitDecision));
     }
 
     let listing;
@@ -861,7 +859,7 @@ router.post(
     });
     await assertRuntimeTargetAvailable(runtimeFields, req.user.id);
 
-    const specs = resolveTemplateSpecs(defaults, limits.subscription || {});
+    const specs = resolveTemplateSpecs(defaults);
     const image = resolveRequestedImage({
       requestedImage: requestBody.image,
       runtimeFields,
@@ -930,7 +928,6 @@ router.post(
       id: agent.id,
       name: agent.name,
       userId: req.user.id,
-      plan: limits.subscription.plan,
       backend: runtimeFields.backend_type,
       execution_target_id: runtimeFields.execution_target_id,
       sandbox: runtimeFields.sandbox_profile,

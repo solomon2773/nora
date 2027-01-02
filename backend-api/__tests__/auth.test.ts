@@ -61,31 +61,10 @@ jest.mock("../monitoring", () => ({
   logEvent: jest.fn(),
   getRecentEvents: jest.fn().mockResolvedValue([]),
 }));
-jest.mock("../billing", () => ({
-  BILLING_ENABLED: false,
-  PLATFORM_MODE: "selfhosted",
-  IS_PAAS: false,
-  SELFHOSTED_LIMITS: { max_vcpu: 16, max_ram_mb: 32768, max_disk_gb: 500, max_agents: 50 },
-  enforceLimits: jest.fn().mockResolvedValue({
-    allowed: true,
-    subscription: { plan: "selfhosted", vcpu: 2, ram_mb: 2048, disk_gb: 20 },
-  }),
-  getSubscription: jest.fn().mockResolvedValue({
-    plan: "selfhosted",
-    status: "active",
-    agent_limit: 3,
-    agent_limit_override: null,
-    base_agent_limit: 3,
-    agent_limit_source: "default",
-    is_unlimited: false,
-  }),
-  getBackupUsage: jest.fn().mockResolvedValue({
-    backup_storage_used_bytes: 0,
-    backup_count_for_agent: 0,
-  }),
-  createCheckoutSession: jest.fn(),
-  createPortalSession: jest.fn(),
-  handleWebhookEvent: jest.fn(),
+jest.mock("../limits", () => ({
+  ...jest.requireActual("../limits"),
+  getUserLimits: jest.fn(),
+  getBackupUsage: jest.fn(),
 }));
 jest.mock("../llmProviders", () => ({
   getAvailableProviders: jest.fn().mockReturnValue([]),
@@ -1020,51 +999,63 @@ describe("Protected auth routes", () => {
     expect(mockDb.query).not.toHaveBeenCalled();
   });
 
-  it("returns the effective subscription payload for the authenticated user", async () => {
-    const billingModule = require("../billing");
+  it("returns the signed-in user's limits and usage", async () => {
+    const limitsModule = require("../limits");
     const token = jwt.sign({ id: "user-1", role: "user" }, JWT_SECRET, {
       expiresIn: "1h",
     });
 
-    billingModule.getSubscription.mockResolvedValueOnce({
-      plan: "pro",
-      status: "active",
+    limitsModule.getUserLimits.mockResolvedValueOnce({
       agent_limit: 12,
       agent_limit_override: 12,
-      base_agent_limit: 10,
+      base_agent_limit: null,
       agent_limit_source: "admin_override",
       is_unlimited: false,
-      vcpu: 4,
-      ram_mb: 4096,
-      disk_gb: 50,
+      max_vcpu: null,
+      max_ram_mb: 4096,
+      max_disk_gb: null,
     });
-    billingModule.getBackupUsage.mockResolvedValueOnce({
+    limitsModule.getBackupUsage.mockResolvedValueOnce({
       backup_storage_used_bytes: 2048,
       backup_count_for_agent: 0,
     });
     mockDb.query.mockResolvedValueOnce({ rows: [{ count: "4" }] });
 
-    const res = await request(app)
-      .get("/billing/subscription")
-      .set("Authorization", `Bearer ${token}`);
+    const res = await request(app).get("/limits").set("Authorization", `Bearer ${token}`);
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual(
-      expect.objectContaining({
-        plan: "pro",
-        status: "active",
-        agent_limit: 12,
-        agent_limit_override: 12,
-        base_agent_limit: 10,
-        agent_limit_source: "admin_override",
-        is_unlimited: false,
-        agents_used: 4,
-        backup_storage_used_bytes: 2048,
-        vcpu: 4,
-        ram_mb: 4096,
-        disk_gb: 50,
-      }),
-    );
+    expect(res.body).toEqual({
+      agent_limit: 12,
+      agent_limit_override: 12,
+      base_agent_limit: null,
+      agent_limit_source: "admin_override",
+      is_unlimited: false,
+      max_vcpu: null,
+      max_ram_mb: 4096,
+      max_disk_gb: null,
+      agents_used: 4,
+      backup_storage_used_bytes: 2048,
+    });
+  });
+
+  it("requires a signed-in user to read limits", async () => {
+    const res = await request(app).get("/limits");
+
+    expect(res.status).toBe(401);
+  });
+
+  it.each([
+    ["get", "/billing/subscription"],
+    ["post", "/billing/checkout"],
+    ["post", "/billing/portal"],
+  ])("no longer serves %s %s", async (method, route) => {
+    const token = jwt.sign({ id: "user-1", role: "user" }, JWT_SECRET, {
+      expiresIn: "1h",
+    });
+
+    const res = await request(app)[method](route).set("Authorization", `Bearer ${token}`);
+
+    expect(res.status).toBe(404);
   });
 });
 

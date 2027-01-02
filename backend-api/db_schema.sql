@@ -14,7 +14,6 @@ CREATE TABLE IF NOT EXISTS users (
   backup_retention_days_override INTEGER,
   provider TEXT,
   provider_id TEXT,
-  stripe_customer_id TEXT,
   created_at TIMESTAMP DEFAULT NOW()
 );
 
@@ -356,14 +355,9 @@ CREATE TABLE IF NOT EXISTS platform_settings (
   smtp_password_encrypted TEXT,
   smtp_from_address TEXT NOT NULL DEFAULT '',
   smtp_from_name TEXT NOT NULL DEFAULT 'Nora',
-  -- Per-tier defaults live in backend-api/platformSettings.ts
-  -- (DEFAULT_BACKUP_PLAN_LIMITS) and are applied per-key by
-  -- normalizeBackupPlanLimits on read. Keep the schema default empty so the
-  -- two stay in sync from a single source of truth.
+  -- Unused since 2.0.0. Kept because released migrations still add it.
   backup_plan_limits JSONB NOT NULL DEFAULT '{}'::jsonb,
-  -- Logging control plane: per-plan retention CEILINGS. Per-key
-  -- defaults live in backend-api/platformSettings.ts
-  -- (DEFAULT_LOG_RETENTION_PLAN_LIMITS), mirroring backup_plan_limits above.
+  -- Unused since 2.0.0. Kept because released migrations still add it.
   log_retention_plan_limits JSONB NOT NULL DEFAULT '{}'::jsonb,
   -- Logging control plane: whether agent logs are collected at all. NULL means
   -- nobody has decided yet (collection stays off and the admin dashboard
@@ -1116,19 +1110,3 @@ CREATE TABLE IF NOT EXISTS storage_migration_jobs (
 
 CREATE INDEX IF NOT EXISTS idx_storage_migration_jobs_status
   ON storage_migration_jobs(status);
-
-CREATE TABLE IF NOT EXISTS subscriptions (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID REFERENCES users(id) ON DELETE CASCADE,
-  stripe_customer_id TEXT,
-  stripe_subscription_id TEXT UNIQUE,
-  plan TEXT DEFAULT 'free',
-  status TEXT DEFAULT 'active',
-  agent_limit INTEGER DEFAULT 3,
-  vcpu INTEGER DEFAULT 1,
-  ram_mb INTEGER DEFAULT 1024,
-  disk_gb INTEGER DEFAULT 10,
-  current_period_end TIMESTAMP,
-  created_at TIMESTAMP DEFAULT NOW(),
-  updated_at TIMESTAMP DEFAULT NOW()
-);

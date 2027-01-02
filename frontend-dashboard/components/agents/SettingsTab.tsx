@@ -283,7 +283,7 @@ export default function SettingsTab({
           </div>
         </div>
         <p className="text-[10px] text-slate-400">
-          Resource limits are set by your subscription plan.
+          These sizes were set when the agent was deployed.
         </p>
       </section>
 

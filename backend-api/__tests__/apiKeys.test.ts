@@ -33,14 +33,9 @@ jest.mock("../monitoring", () => ({
   getMetrics: jest.fn().mockResolvedValue({}),
   getRecentEvents: jest.fn().mockResolvedValue([]),
 }));
-jest.mock("../billing", () => ({
-  BILLING_ENABLED: false,
-  PLATFORM_MODE: "selfhosted",
-  IS_PAAS: false,
-  enforceLimits: jest
-    .fn()
-    .mockResolvedValue({ allowed: true, subscription: { plan: "selfhosted" } }),
-  getSubscription: jest.fn().mockResolvedValue({ plan: "selfhosted" }),
+jest.mock("../limits", () => ({
+  ...jest.requireActual("../limits"),
+  enforceAgentLimit: jest.fn().mockResolvedValue({ allowed: true, limits: {} }),
 }));
 
 const apiKeys = require("../apiKeys");

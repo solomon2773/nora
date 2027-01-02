@@ -116,31 +116,23 @@ POST /agents/deploy
 </ParamField>
 
 <ParamField body="vcpu" type="number" default="operator deployment default (fallback 1)">
-  Number of virtual CPUs. On self-hosted deployments, an explicit value is clamped to operator
-  limits. PaaS ignores the request value and uses the platform-wide deployment default.
+  Number of virtual CPUs. Reduced to `MAX_VCPU` when the operator set it.
 </ParamField>
 
 <ParamField body="ram_mb" type="number" default="operator deployment default (fallback 1024)">
-  RAM allocation in MB. PaaS ignores the request value and uses the platform-wide deployment
-  default. Minimum `512` when a self-hosted caller supplies a value.
+  RAM allocation in MB. Minimum `512`. Reduced to `MAX_RAM_MB` when the operator set it.
 </ParamField>
 
 <ParamField body="disk_gb" type="number" default="operator deployment default (fallback 10)">
-  Requested disk size in GB. PaaS ignores the request value and uses the platform-wide deployment
-  default. Minimum `1` when a self-hosted caller supplies a value. Kubernetes and Proxmox use this
-  value for provisioned storage; Docker and Remote Docker store it as deployment metadata but do not
-  enforce it as a container storage quota.
+  Requested disk size in GB. Minimum `1`. Reduced to `MAX_DISK_GB` when the operator set it.
+  Kubernetes and Proxmox use this value for provisioned storage; Docker and Remote Docker store it
+  as deployment metadata but do not enforce it as a container storage quota.
 </ParamField>
 
 <ParamField body="migration_draft_id" type="string">
   Optional migration draft UUID. Migration drafts can contain complete managed state, so this field
   is session-only and returns `403 session_required` when supplied with a workspace API key.
 </ParamField>
-
-<Warning>
-  On PaaS deployments the operator-managed platform defaults determine `vcpu`, `ram_mb`, and
-  `disk_gb`; plan tiers currently control deployment count, not per-agent resource size.
-</Warning>
 
 ### Response
 
@@ -281,7 +273,7 @@ capacity, sharing, and revocation contract.
 | Status | Condition                                                                                          |
 | ------ | -------------------------------------------------------------------------------------------------- |
 | `400`  | Invalid or unavailable runtime selection, unknown/inaccessible concrete target, or name too long   |
-| `402`  | Billing limit reached                                                                              |
+| `403`  | The user's agent limit is reached (`code: "agent_limit_reached"`)                                  |
 | `403`  | API key lacks `agents:write`, uses a migration draft, or targets a session-only Remote Docker path |
 
 ---
@@ -299,7 +291,7 @@ POST /agents/adopt
 
 Provide `runtime_family`, either `url` or `host` plus optional `port`, and a cryptographically
 generated `gateway_token`. The token must contain at least 32 characters, have no whitespace, and
-be generated from a cryptographically secure random source. Hosted PaaS accepts only public
+be generated from a cryptographically secure random source. Hosted mode accepts only public
 endpoints; self-hosted operators may adopt a private-network endpoint that passes the gateway proxy's
 host and port safety checks. Nora rechecks this contract when an adopted runtime connects, so legacy
 rows with weak credential shapes fail closed until the external runtime token is rotated.
@@ -320,7 +312,7 @@ workspace.
 | Status | Condition                                                            |
 | ------ | -------------------------------------------------------------------- |
 | `400`  | Weak token, invalid runtime family, unsafe endpoint, or invalid port |
-| `402`  | Billing limit reached                                                |
+| `403`  | The user's agent limit is reached (`code: "agent_limit_reached"`)    |
 | `403`  | Missing `agents:write` scope                                         |
 
 ---

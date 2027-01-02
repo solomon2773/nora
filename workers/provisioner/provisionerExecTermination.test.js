@@ -148,14 +148,23 @@ function processExists(pid) {
   }
 }
 
+// Counts only members that are still running. Signal 0 also reaches a process
+// that has exited and is waiting for its parent to collect it.
 function processGroupExists(pgid) {
-  try {
-    process.kill(-pgid, 0);
-    return true;
-  } catch (error) {
-    if (error.code === "ESRCH") return false;
-    throw error;
-  }
+  return fs
+    .readdirSync("/proc")
+    .filter((entry) => /^\d+$/.test(entry))
+    .some((pid) => {
+      let stat;
+      try {
+        stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+      } catch (error) {
+        if (error.code === "ENOENT" || error.code === "ESRCH") return false;
+        throw error;
+      }
+      const [state, , pgrp] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      return Number(pgrp) === pgid && state !== "Z" && state !== "X";
+    });
 }
 
 function readProcIdentity(pid) {
@@ -932,6 +941,51 @@ test("cleanup kills a TERM-ignoring tracked group while an unrelated group survi
     killProcessGroup(trackedPgid);
     killProcessGroup(unrelated.pid);
     tracked.kill("SIGKILL");
+    removeStateDir(commandId);
+  }
+});
+
+test("cleanup accepts a killed group whose parent never collects it", async () => {
+  const commandId = randomBytes(16).toString("hex");
+  const stateDir = provisionerExecStateDir(commandId);
+  const pidFile = `/tmp/nora-uncollected-${randomBytes(8).toString("hex")}`;
+  // The shell becomes `sleep`, which never collects the tracked child it started.
+  const parent = spawn(
+    "/bin/sh",
+    [
+      "-c",
+      `setsid /bin/sh -c 'printf "%s\\n" "$$" > "$1"; while :; do sleep 0.05; done' tracked ${shellSingleQuote(pidFile)} & exec sleep 30`,
+    ],
+    { stdio: "ignore" },
+  );
+  let trackedPgid;
+
+  try {
+    await waitFor(
+      () => fs.existsSync(pidFile) && fs.readFileSync(pidFile, "utf8").endsWith("\n"),
+      "tracked child did not start",
+    );
+    trackedPgid = Number(fs.readFileSync(pidFile, "utf8").trim());
+    const identity = readProcIdentity(trackedPgid);
+    assert.equal(identity.pgrp, trackedPgid);
+
+    fs.mkdirSync(stateDir, { mode: 0o700 });
+    fs.writeFileSync(
+      path.join(stateDir, "pid"),
+      `nora-exec-v1 ${commandId} ${trackedPgid} ${identity.startTime}\n`,
+      { mode: 0o600 },
+    );
+    const cleanup = runShell(buildProvisionerExecCleanupCommand(commandId), { timeout: 5000 });
+
+    assert.equal(cleanup.status, 0, cleanup.stderr);
+    assert.match(cleanup.stdout, new RegExp(`NORA_EXEC_CLEANUP_OK:${commandId}`));
+    assert.equal(processGroupExists(trackedPgid), false);
+    // The uncollected process is still there, so signal 0 alone would report it as running.
+    assert.doesNotThrow(() => process.kill(-trackedPgid, 0));
+  } finally {
+    killProcessGroup(trackedPgid);
+    parent.kill("SIGKILL");
+    fs.rmSync(pidFile, { force: true });
     removeStateDir(commandId);
   }
 });

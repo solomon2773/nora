@@ -3249,21 +3249,6 @@ async function captureNemoclawDocsScreens(page) {
   });
 }
 
-async function capturePlatformModesDocsScreens(page) {
-  ensureDocsDir(DOCS_DIRS.configuration);
-
-  await gotoHeading(page, "/app/settings", "Settings");
-  // Scroll to the lower half of the settings page where subscription /
-  // platform-mode info lives. We don't depend on a specific section heading
-  // because the label varies across PaaS vs self-hosted builds.
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await page.waitForTimeout(400);
-  await page.screenshot({
-    path: path.join(DOCS_DIRS.configuration, "platform-modes-toggle.png"),
-    fullPage: true,
-  });
-}
-
 async function captureSupportDocsScreens(page) {
   ensureDocsDir(DOCS_DIRS.support);
 
@@ -3408,7 +3393,6 @@ async function captureScreens() {
     );
     await captureBackupsDocsScreens(operator.page).catch(warn("backups"));
     await captureNemoclawDocsScreens(operator.page).catch(warn("nemoclaw"));
-    await capturePlatformModesDocsScreens(operator.page).catch(warn("platform-modes"));
     await captureSupportDocsScreens(operator.page).catch(warn("support"));
 
     await gotoHeading(operator.page, "/app/logs", "Account event log");
