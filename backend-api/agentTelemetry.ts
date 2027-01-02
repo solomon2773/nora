@@ -359,6 +359,17 @@ async function getHistorySamples(agentId, fromTime, toTime) {
   return result.rows.map((row) => normalizeHistorySample(row));
 }
 
+// The background collector samples every 10 seconds. A window ending within one
+// interval of now is a "latest" window; its `to` was taken just before the
+// request reached this code, so it can never be required to be exactly now.
+const LIVE_WINDOW_TOLERANCE_MS = 10 * 1000;
+
+function windowIncludesNow(fromTime, toTime, nowMs) {
+  const from = parseTimestamp(fromTime);
+  const to = parseTimestamp(toTime);
+  return from != null && to != null && from <= nowMs && to >= nowMs - LIVE_WINDOW_TOLERANCE_MS;
+}
+
 function appendOrReplaceCurrentSample(samples, currentSample) {
   if (!currentSample?.recorded_at) return samples;
 
@@ -574,6 +585,7 @@ async function buildAgentStatsResponse(agent, liveTelemetry = null) {
 /**
  * Build a bounded history response, appending an eligible live-or-fallback
  * sample or replacing the final sample when timestamps are within one second.
+ * A window that ends in the past gets stored samples only.
  *
  * @param {Object} agent - Agent whose telemetry history should be returned.
  * @param {Date|string} fromTime - Inclusive history start.
@@ -581,6 +593,8 @@ async function buildAgentStatsResponse(agent, liveTelemetry = null) {
  * @returns {Promise<Object>} Capability-aware telemetry history response.
  */
 async function buildAgentHistoryResponse(agent, fromTime, toTime) {
+  // Read the clock first: the live fetch below can take seconds.
+  const includesNow = windowIncludesNow(fromTime, toTime, Date.now());
   const telemetry = await fetchLiveTelemetry(agent);
   const latestStored = await getLatestStoredSample(agent.id);
   let samples = await getHistorySamples(agent.id, fromTime, toTime);
@@ -588,7 +602,7 @@ async function buildAgentHistoryResponse(agent, fromTime, toTime) {
   current = fillStaticTotalsFromPrevious(current, latestStored);
   current = maskUnsupportedMetrics(current, telemetry.capabilities);
 
-  if (telemetry.current.running && hasSupportedMetrics(telemetry.capabilities)) {
+  if (includesNow && telemetry.current.running && hasSupportedMetrics(telemetry.capabilities)) {
     samples = appendOrReplaceCurrentSample(samples, current);
   }
 
